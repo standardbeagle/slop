@@ -44,8 +44,7 @@ for x in [1, 2, 3]:
 	}
 }
 
-// TestTimeLimitHoldsInAComprehension builds the node itself: the parser has no
-// syntax for comprehensions yet, the evaluator already runs them.
+// TestTimeLimitHoldsInAComprehension proves that each round looks at the time.
 func TestTimeLimitHoldsInAComprehension(t *testing.T) {
 	x := &ast.Identifier{Value: "x"}
 	node := &ast.ListComprehension{

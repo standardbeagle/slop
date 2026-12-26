@@ -526,6 +526,9 @@ func TestEvalComprehensionsEnforceGlobalIterationLimit(t *testing.T) {
 		&ast.IntegerLiteral{Value: 3},
 	}}
 
+	pair := &ast.ListLiteral{Elements: items.Elements[:2]}
+	pairs := &ast.ListLiteral{Elements: []ast.Expression{pair, pair, pair}}
+
 	tests := map[string]ast.Expression{
 		"list": &ast.ListComprehension{
 			Element:  &ast.Identifier{Value: "item"},
@@ -537,7 +540,7 @@ func TestEvalComprehensionsEnforceGlobalIterationLimit(t *testing.T) {
 			Value:    &ast.Identifier{Value: "value"},
 			KeyVar:   &ast.Identifier{Value: "key"},
 			ValueVar: &ast.Identifier{Value: "value"},
-			Iterable: items,
+			Iterable: pairs,
 		},
 	}
 

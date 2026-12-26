@@ -1781,125 +1781,106 @@ func (e *Evaluator) evalRangeExpression(node *ast.RangeExpression) (Value, error
 }
 
 func (e *Evaluator) evalListComprehension(node *ast.ListComprehension) (Value, error) {
-	iterable, err := e.Eval(node.Iterable)
-	if err != nil {
-		return nil, err
-	}
-
-	iter, err := e.makeIterator(iterable)
-	if err != nil {
-		return nil, err
-	}
-
-	e.frame.PushScope()
-	defer e.frame.PopScope()
-
 	elements := []Value{}
 	index := int64(0)
-
-	for {
-		val, ok := iter.Next()
-		if !ok {
-			break
-		}
-		if err := e.ctx.IncrementIterations(); err != nil {
-			return nil, err
-		}
-
+	err := e.evalComprehension(node.Iterable, node.Filter, func(val Value) error {
 		if node.Index != nil {
 			e.frame.Scope.Set(node.Index.Value, &IntValue{Value: index})
 		}
 		e.frame.Scope.Set(node.Variable.Value, val)
-
-		// Check filter
-		if node.Filter != nil {
-			filterVal, err := e.Eval(node.Filter)
-			if err != nil {
-				return nil, err
-			}
-			if !filterVal.IsTruthy() {
-				index++
-				continue
-			}
-		}
-
-		// Evaluate element expression
+		index++
+		return nil
+	}, func() error {
 		elem, err := e.Eval(node.Element)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		elements = append(elements, elem)
-		index++
+		return nil
+	})
+	if err != nil {
+		return nil, err
 	}
-
 	return &ListValue{Elements: elements}, nil
 }
 
 func (e *Evaluator) evalMapComprehension(node *ast.MapComprehension) (Value, error) {
-	iterable, err := e.Eval(node.Iterable)
-	if err != nil {
-		return nil, err
-	}
-
-	iter, err := e.makeIterator(iterable)
-	if err != nil {
-		return nil, err
-	}
-
-	e.frame.PushScope()
-	defer e.frame.PopScope()
-
 	result := NewMapValue()
-
-	for {
-		val, ok := iter.Next()
-		if !ok {
-			break
-		}
-		if err := e.ctx.IncrementIterations(); err != nil {
-			return nil, err
-		}
-
-		// For map comprehension, we expect pairs
-		// Bind variables based on iteration type
-		switch v := val.(type) {
-		case *ListValue:
-			if len(v.Elements) >= 2 {
-				e.frame.Scope.Set(node.KeyVar.Value, v.Elements[0])
-				e.frame.Scope.Set(node.ValueVar.Value, v.Elements[1])
-			}
-		default:
+	err := e.evalComprehension(node.Iterable, node.Filter, func(val Value) error {
+		if node.ValueVar == nil {
 			e.frame.Scope.Set(node.KeyVar.Value, val)
-			e.frame.Scope.Set(node.ValueVar.Value, val)
+			return nil
 		}
-
-		// Check filter
-		if node.Filter != nil {
-			filterVal, err := e.Eval(node.Filter)
-			if err != nil {
-				return nil, err
-			}
-			if !filterVal.IsTruthy() {
-				continue
-			}
+		pair, ok := val.(*ListValue)
+		if !ok || len(pair.Elements) != 2 {
+			return fmt.Errorf("%q and %q need a list of pairs such as [[key, value]], got an item of type %s; items(map) gives the pairs of a map",
+				node.KeyVar.Value, node.ValueVar.Value, val.Type())
 		}
-
-		// Evaluate key and value expressions
+		e.frame.Scope.Set(node.KeyVar.Value, pair.Elements[0])
+		e.frame.Scope.Set(node.ValueVar.Value, pair.Elements[1])
+		return nil
+	}, func() error {
 		keyVal, err := e.Eval(node.Key)
 		if err != nil {
-			return nil, err
+			return err
 		}
-		valVal, err := e.Eval(node.Value)
+		value, err := e.Eval(node.Value)
 		if err != nil {
-			return nil, err
+			return err
 		}
-
 		key := keyVal.String()
 		if sv, ok := keyVal.(*StringValue); ok {
 			key = sv.Value
 		}
-		result.Set(key, valVal)
+		result.Set(key, value)
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return result, nil
+}
+
+// evalComprehension calls bind for each item of iterable and then add, unless
+// filter says no. As in a for loop, each round has a scope of its own, so a
+// function made in one keeps that round's variables.
+func (e *Evaluator) evalComprehension(iterable, filter ast.Expression, bind func(Value) error, add func() error) error {
+	items, err := e.Eval(iterable)
+	if err != nil {
+		return err
+	}
+	iter, err := e.makeIterator(items)
+	if err != nil {
+		return err
 	}
 
-	return result, nil
+	round := func(val Value) error {
+		e.frame.PushScope()
+		defer e.frame.PopScope()
+		if err := bind(val); err != nil {
+			return err
+		}
+		if filter != nil {
+			keep, err := e.Eval(filter)
+			if err != nil {
+				return err
+			}
+			if !keep.IsTruthy() {
+				return nil
+			}
+		}
+		return add()
+	}
+	for {
+		val, ok := iter.Next()
+		if !ok {
+			return nil
+		}
+		if err := e.ctx.IncrementIterations(); err != nil {
+			return err
+		}
+		if err := round(val); err != nil {
+			return err
+		}
+	}
 }

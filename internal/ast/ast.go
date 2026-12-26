@@ -1284,13 +1284,14 @@ func (lc *ListComprehension) WalkNode(v Visitor) error {
 	return nil
 }
 
-// MapComprehension represents {k: v for k, v in pairs if cond}.
+// MapComprehension represents {k: v for k, v in pairs if cond}, or with one
+// variable {x: f(x) for x in items}.
 type MapComprehension struct {
 	Token    lexer.Token
 	Key      Expression
 	Value    Expression
 	KeyVar   *Identifier
-	ValueVar *Identifier
+	ValueVar *Identifier // Optional; without it KeyVar is the whole item
 	Iterable Expression
 	Filter   Expression // Optional if condition
 }
@@ -1306,8 +1307,10 @@ func (mc *MapComprehension) String() string {
 	out.WriteString(mc.Value.String())
 	out.WriteString(" for ")
 	out.WriteString(mc.KeyVar.String())
-	out.WriteString(", ")
-	out.WriteString(mc.ValueVar.String())
+	if mc.ValueVar != nil {
+		out.WriteString(", ")
+		out.WriteString(mc.ValueVar.String())
+	}
 	out.WriteString(" in ")
 	out.WriteString(mc.Iterable.String())
 	if mc.Filter != nil {
@@ -1332,8 +1335,10 @@ func (mc *MapComprehension) WalkNode(v Visitor) error {
 	if err := Walk(v, mc.KeyVar); err != nil {
 		return err
 	}
-	if err := Walk(v, mc.ValueVar); err != nil {
-		return err
+	if mc.ValueVar != nil {
+		if err := Walk(v, mc.ValueVar); err != nil {
+			return err
+		}
 	}
 	if err := Walk(v, mc.Iterable); err != nil {
 		return err
