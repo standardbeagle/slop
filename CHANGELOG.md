@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.2] - 2026-12-26
+
 ### Added
 
 - List and map comprehensions, as the specification describes them: `[x * 2 for x in items if x > 0]` and `{k: v for k, v in pairs}`. With one variable a map can be made from any list: `{u.id: u for u in users}`. Their rounds count against the script's limits.
