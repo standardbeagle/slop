@@ -40,6 +40,8 @@ func TestBracketsSpanLines(t *testing.T) {
 		"comma after the last arm":     {"[\n    match 1:\n        1 -> \"a\",\n    2\n]", "[a, 2]"},
 		"comma after a match argument": {"pair(\n    match 1:\n        1 -> \"a\",\n    b: 2,\n)", "[a, 2]"},
 		"comma ends both matches":      {"[match 1:\n    1 -> match 2:\n        2 -> \"in\",\n    3\n]", "[in, 3]"},
+		"comma deeper than the arms":   {"[match 1:\n    1 -> \"a\"\n        ,\n    2\n]", "[a, 2]"},
+		"bracket deeper than the arms": {"pair(0, match 1:\n    1 -> \"a\"\n        )", "[0, a]"},
 		"commas inside an arm":         {"[match 1:\n    1 -> pair(1, 2),\n]", "[[1, 2]]"},
 		"arms as deep as the subject":  {"x = [\n    match (\n        1\n        ):\n        1 -> \"a\"\n        _ -> \"b\"\n]\nx", "[a]"},
 		"match on several lines":       {"[match pair(\n    1,\n    2\n):\n    [1, 2] -> \"yes\"\n    _ -> \"no\"\n]", "[yes]"},

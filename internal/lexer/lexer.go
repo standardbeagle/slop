@@ -379,6 +379,12 @@ func (l *Lexer) endBlock() bool {
 	return true
 }
 
+// atBlockEnd reports whether the next character ends a match inside brackets: the
+// comma after it or the closing bracket. An arm has neither of its own.
+func (l *Lexer) atBlockEnd() bool {
+	return (l.ch == ',' || l.ch == ')' || l.ch == ']' || l.ch == '}') && len(l.scopes) > 0 && !l.inBrackets()
+}
+
 func (l *Lexer) scanToken() Token {
 	// Return pending tokens first (from indent/dedent processing)
 	if len(l.pendingToks) > 0 {
@@ -404,9 +410,7 @@ func (l *Lexer) scanToken() Token {
 		l.skipLineBreaks()
 	}
 
-	// The line of the last arm of a match inside brackets may also hold the comma
-	// after the match, or the closing bracket: an arm has neither of its own
-	if (l.ch == ',' || l.ch == ')' || l.ch == ']' || l.ch == '}') && len(l.scopes) > 0 && !l.inBrackets() {
+	if l.atBlockEnd() {
 		if len(l.indentStack) > 1 {
 			l.indentStack = l.indentStack[:len(l.indentStack)-1]
 			return Token{Type: DEDENT, Literal: "", Line: l.line, Column: l.column}
@@ -550,7 +554,7 @@ func (l *Lexer) processIndentation() []Token {
 		currentIndent := l.indentStack[len(l.indentStack)-1]
 		var toks []Token
 
-		if indent > currentIndent {
+		if indent > currentIndent && !l.atBlockEnd() {
 			l.indentStack = append(l.indentStack, indent)
 			toks = append(toks, Token{Type: INDENT, Literal: "", Line: startLine, Column: startCol})
 		} else if indent < currentIndent {
