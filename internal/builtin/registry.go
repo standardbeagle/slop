@@ -160,6 +160,14 @@ func requireMap(name string, val evaluator.Value) (map[string]evaluator.Value, e
 	return nil, fmt.Errorf("%s() requires map argument, got %s", name, val.Type())
 }
 
+// requireMapValue is requireMap for callers that need the order of the keys.
+func requireMapValue(name string, val evaluator.Value) (*evaluator.MapValue, error) {
+	if mv, ok := val.(*evaluator.MapValue); ok {
+		return mv, nil
+	}
+	return nil, fmt.Errorf("%s() requires map argument, got %s", name, val.Type())
+}
+
 func requireSet(name string, val evaluator.Value) (map[string]evaluator.Value, error) {
 	if sv, ok := val.(*evaluator.SetValue); ok {
 		return sv.Elements, nil

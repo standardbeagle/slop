@@ -287,11 +287,7 @@ func builtinCopy(args []evaluator.Value, _ map[string]evaluator.Value) (evaluato
 		copy(items, v.Elements)
 		return &evaluator.ListValue{Elements: items}, nil
 	case *evaluator.MapValue:
-		pairs := make(map[string]evaluator.Value, len(v.Pairs))
-		for k, val := range v.Pairs {
-			pairs[k] = val
-		}
-		return &evaluator.MapValue{Pairs: pairs}, nil
+		return copyMap(v), nil
 	case *evaluator.SetValue:
 		items := make(map[string]evaluator.Value, len(v.Elements))
 		for k, val := range v.Elements {
@@ -301,6 +297,15 @@ func builtinCopy(args []evaluator.Value, _ map[string]evaluator.Value) (evaluato
 	default:
 		return nil, fmt.Errorf("copy() argument must be list, map, or set, got %s", v.Type())
 	}
+}
+
+// copyMap returns a shallow copy that keeps the order of the keys.
+func copyMap(m *evaluator.MapValue) *evaluator.MapValue {
+	result := evaluator.NewMapValue()
+	for _, k := range m.Keys() {
+		result.Set(k, m.Pairs[k])
+	}
+	return result
 }
 
 func builtinFirst(args []evaluator.Value, _ map[string]evaluator.Value) (evaluator.Value, error) {
@@ -374,13 +379,13 @@ func builtinKeys(args []evaluator.Value, _ map[string]evaluator.Value) (evaluato
 	if err := requireArgs("keys", args, 1); err != nil {
 		return nil, err
 	}
-	m, err := requireMap("keys", args[0])
+	m, err := requireMapValue("keys", args[0])
 	if err != nil {
 		return nil, err
 	}
 
-	items := make([]evaluator.Value, 0, len(m))
-	for k := range m {
+	items := make([]evaluator.Value, 0, len(m.Pairs))
+	for _, k := range m.Keys() {
 		items = append(items, &evaluator.StringValue{Value: k})
 	}
 	return &evaluator.ListValue{Elements: items}, nil
@@ -390,14 +395,14 @@ func builtinValues(args []evaluator.Value, _ map[string]evaluator.Value) (evalua
 	if err := requireArgs("values", args, 1); err != nil {
 		return nil, err
 	}
-	m, err := requireMap("values", args[0])
+	m, err := requireMapValue("values", args[0])
 	if err != nil {
 		return nil, err
 	}
 
-	items := make([]evaluator.Value, 0, len(m))
-	for _, v := range m {
-		items = append(items, v)
+	items := make([]evaluator.Value, 0, len(m.Pairs))
+	for _, k := range m.Keys() {
+		items = append(items, m.Pairs[k])
 	}
 	return &evaluator.ListValue{Elements: items}, nil
 }
@@ -406,17 +411,17 @@ func builtinItems(args []evaluator.Value, _ map[string]evaluator.Value) (evaluat
 	if err := requireArgs("items", args, 1); err != nil {
 		return nil, err
 	}
-	m, err := requireMap("items", args[0])
+	m, err := requireMapValue("items", args[0])
 	if err != nil {
 		return nil, err
 	}
 
-	items := make([]evaluator.Value, 0, len(m))
-	for k, v := range m {
+	items := make([]evaluator.Value, 0, len(m.Pairs))
+	for _, k := range m.Keys() {
 		pair := &evaluator.ListValue{
 			Elements: []evaluator.Value{
 				&evaluator.StringValue{Value: k},
-				v,
+				m.Pairs[k],
 			},
 		}
 		items = append(items, pair)
@@ -465,19 +470,19 @@ func builtinMerge(args []evaluator.Value, _ map[string]evaluator.Value) (evaluat
 		return nil, err
 	}
 
-	result := make(map[string]evaluator.Value)
+	result := evaluator.NewMapValue()
 
 	for _, arg := range args {
-		m, err := requireMap("merge", arg)
+		m, err := requireMapValue("merge", arg)
 		if err != nil {
 			return nil, err
 		}
-		for k, v := range m {
-			result[k] = v
+		for _, k := range m.Keys() {
+			result.Set(k, m.Pairs[k])
 		}
 	}
 
-	return &evaluator.MapValue{Pairs: result}, nil
+	return result, nil
 }
 
 // Set functions

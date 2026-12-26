@@ -288,7 +288,7 @@ func (s *Serializer) serializeMap(m *MapValue) (*SerializedValue, error) {
 	}
 	sm := &SerializedMap{
 		Pairs: pairs,
-		Order: m.Order,
+		Order: m.Keys(),
 	}
 	data, _ := json.Marshal(sm)
 	return &SerializedValue{Type: "map", Data: data}, nil

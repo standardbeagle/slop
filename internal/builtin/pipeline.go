@@ -427,22 +427,22 @@ func (r *Registry) builtinGroup(args []evaluator.Value, _ map[string]evaluator.V
 		return nil, err
 	}
 
-	groups := make(map[string][]evaluator.Value)
+	groups := evaluator.NewMapValue()
 	for _, item := range list {
 		keyVal, err := r.callFunction(fn, []evaluator.Value{item})
 		if err != nil {
 			return nil, err
 		}
 		key := keyVal.String()
-		groups[key] = append(groups[key], item)
+		group, ok := groups.Pairs[key].(*evaluator.ListValue)
+		if !ok {
+			group = &evaluator.ListValue{}
+			groups.Set(key, group)
+		}
+		group.Elements = append(group.Elements, item)
 	}
 
-	result := make(map[string]evaluator.Value)
-	for k, v := range groups {
-		result[k] = &evaluator.ListValue{Elements: v}
-	}
-
-	return &evaluator.MapValue{Pairs: result}, nil
+	return groups, nil
 }
 
 func (r *Registry) builtinGroupBy(args []evaluator.Value, _ map[string]evaluator.Value) (evaluator.Value, error) {

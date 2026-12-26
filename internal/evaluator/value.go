@@ -4,6 +4,7 @@ package evaluator
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/standardbeagle/slop/internal/ast"
@@ -105,6 +106,27 @@ func (m *MapValue) Get(key string) (Value, bool) {
 	return v, ok
 }
 
+// Keys returns the keys in insertion order. Keys that are missing in Order come
+// last, sorted: Go code may fill Pairs alone, and such a map must not look
+// empty. The caller must not change the result.
+func (m *MapValue) Keys() []string {
+	if len(m.Order) == len(m.Pairs) {
+		return m.Order
+	}
+	ordered := make(map[string]bool, len(m.Order))
+	for _, k := range m.Order {
+		ordered[k] = true
+	}
+	keys := slices.Clone(m.Order)
+	for k := range m.Pairs {
+		if !ordered[k] {
+			keys = append(keys, k)
+		}
+	}
+	slices.Sort(keys[len(m.Order):])
+	return keys
+}
+
 func (m *MapValue) Delete(key string) {
 	delete(m.Pairs, key)
 	// Remove from Order
@@ -119,7 +141,7 @@ func (m *MapValue) Delete(key string) {
 func (m *MapValue) Type() string { return "map" }
 func (m *MapValue) String() string {
 	pairs := make([]string, 0, len(m.Pairs))
-	for _, k := range m.Order {
+	for _, k := range m.Keys() {
 		v := m.Pairs[k]
 		pairs = append(pairs, fmt.Sprintf("%s: %s", k, v.String()))
 	}

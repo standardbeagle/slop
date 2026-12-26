@@ -12,6 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `MaxDuration` holds for every script: it is checked at each call of a function or lambda and each callback of a builtin such as `map`, not only in `for` loops and service calls. A function that calls itself twice ran on past it.
 - The limits of a script cover the bodies of its modules too.
 - Recursion through deeply nested expressions ends with an error; the call depth alone did not bound the stack.
+- Maps returned by `json_parse`, `merge`, `dict`, `copy` and `group` print with their content instead of as `{}`, can be looped over, and keep it in a checkpoint. `keys`, `values`, `items` and `list` give the keys in the order of the map.
 
 ## [0.2.0] - 2026-01-15
 

@@ -432,7 +432,7 @@ func formatList(list *evaluator.ListValue) string {
 func formatMap(m *evaluator.MapValue) string {
 	result := "{"
 	first := true
-	for _, key := range m.Order {
+	for _, key := range m.Keys() {
 		if !first {
 			result += ", "
 		}
