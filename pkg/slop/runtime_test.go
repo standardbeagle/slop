@@ -2,6 +2,7 @@ package slop
 
 import (
 	"context"
+	"sync"
 	"testing"
 	"time"
 
@@ -966,5 +967,40 @@ func TestJSONParseNumbers(t *testing.T) {
 	for _, text := range []string{"1e999", "1 2", "{", ""} {
 		_, err := NewRuntime().Execute(`json_parse("` + text + `")`)
 		assert.ErrorContains(t, err, "json_parse() invalid JSON", text)
+	}
+}
+
+// Each runtime has its own random generator: a seed holds for the script that
+// sets it, whatever runs beside it. Run with -race.
+func TestRandomIsPerRuntime(t *testing.T) {
+	const script = `
+random_seed(7)
+seen = []
+for i in range(200):
+    seen = append(seen, random_int(1, 1000000))
+    seen = append(seen, random_weighted({a: 1, b: 1, c: 1}))
+    gen_name()
+str(seen)
+`
+	want, err := NewRuntime().Execute(script)
+	require.NoError(t, err)
+
+	results := make([]string, 8)
+	var wg sync.WaitGroup
+	for i := range results {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			got, err := NewRuntime().Execute(script)
+			if err != nil {
+				results[i] = err.Error()
+				return
+			}
+			results[i] = got.String()
+		}()
+	}
+	wg.Wait()
+	for _, got := range results {
+		assert.Equal(t, want.String(), got)
 	}
 }

@@ -4,44 +4,47 @@ import (
 	"fmt"
 	"math/rand"
 	"strings"
-	"time"
 
 	"github.com/standardbeagle/slop/internal/evaluator"
 )
 
-var rng = rand.New(rand.NewSource(time.Now().UnixNano()))
+// newRand returns a generator with a seed of its own. Each registry has one, so
+// scripts that run side by side neither race on it nor reseed each other's.
+func newRand() *rand.Rand {
+	return rand.New(rand.NewSource(rand.Int63()))
+}
 
 func (r *Registry) registerGeneratorFunctions() {
 	// Random
-	r.Register("random_seed", builtinRandomSeed)
-	r.Register("random_int", builtinRandomInt)
-	r.Register("random_float", builtinRandomFloat)
-	r.Register("random_choice", builtinRandomChoice)
-	r.Register("random_choices", builtinRandomChoices)
-	r.Register("random_shuffle", builtinRandomShuffle)
-	r.Register("random_chance", builtinRandomChance)
-	r.Register("random_weighted", builtinRandomWeighted)
-	r.Register("random_uuid", builtinRandomUuid)
-	r.Register("random_hex", builtinRandomHex)
+	r.Register("random_seed", r.builtinRandomSeed)
+	r.Register("random_int", r.builtinRandomInt)
+	r.Register("random_float", r.builtinRandomFloat)
+	r.Register("random_choice", r.builtinRandomChoice)
+	r.Register("random_choices", r.builtinRandomChoices)
+	r.Register("random_shuffle", r.builtinRandomShuffle)
+	r.Register("random_chance", r.builtinRandomChance)
+	r.Register("random_weighted", r.builtinRandomWeighted)
+	r.Register("random_uuid", r.builtinRandomUuid)
+	r.Register("random_hex", r.builtinRandomHex)
 
 	// Generators
-	r.Register("gen_name", builtinGenName)
-	r.Register("gen_first_name", builtinGenFirstName)
-	r.Register("gen_last_name", builtinGenLastName)
-	r.Register("gen_email", builtinGenEmail)
-	r.Register("gen_phone", builtinGenPhone)
-	r.Register("gen_word", builtinGenWord)
-	r.Register("gen_words", builtinGenWords)
-	r.Register("gen_sentence", builtinGenSentence)
-	r.Register("gen_paragraph", builtinGenParagraph)
-	r.Register("gen_lorem", builtinGenLorem)
-	r.Register("gen_color", builtinGenColor)
-	r.Register("gen_rgb", builtinGenRgb)
+	r.Register("gen_name", r.builtinGenName)
+	r.Register("gen_first_name", r.builtinGenFirstName)
+	r.Register("gen_last_name", r.builtinGenLastName)
+	r.Register("gen_email", r.builtinGenEmail)
+	r.Register("gen_phone", r.builtinGenPhone)
+	r.Register("gen_word", r.builtinGenWord)
+	r.Register("gen_words", r.builtinGenWords)
+	r.Register("gen_sentence", r.builtinGenSentence)
+	r.Register("gen_paragraph", r.builtinGenParagraph)
+	r.Register("gen_lorem", r.builtinGenLorem)
+	r.Register("gen_color", r.builtinGenColor)
+	r.Register("gen_rgb", r.builtinGenRgb)
 }
 
 // Random functions
 
-func builtinRandomSeed(args []evaluator.Value, _ map[string]evaluator.Value) (evaluator.Value, error) {
+func (reg *Registry) builtinRandomSeed(args []evaluator.Value, _ map[string]evaluator.Value) (evaluator.Value, error) {
 	if err := requireArgs("random_seed", args, 1); err != nil {
 		return nil, err
 	}
@@ -51,11 +54,11 @@ func builtinRandomSeed(args []evaluator.Value, _ map[string]evaluator.Value) (ev
 		return nil, err
 	}
 
-	rng = rand.New(rand.NewSource(seed))
+	reg.rng = rand.New(rand.NewSource(seed))
 	return evaluator.NONE, nil
 }
 
-func builtinRandomInt(args []evaluator.Value, _ map[string]evaluator.Value) (evaluator.Value, error) {
+func (reg *Registry) builtinRandomInt(args []evaluator.Value, _ map[string]evaluator.Value) (evaluator.Value, error) {
 	if err := requireArgs("random_int", args, 2); err != nil {
 		return nil, err
 	}
@@ -74,11 +77,11 @@ func builtinRandomInt(args []evaluator.Value, _ map[string]evaluator.Value) (eva
 		return nil, fmt.Errorf("random_int() min must be <= max")
 	}
 
-	val := minVal + rng.Int63n(maxVal-minVal+1)
+	val := minVal + reg.rng.Int63n(maxVal-minVal+1)
 	return &evaluator.IntValue{Value: val}, nil
 }
 
-func builtinRandomFloat(args []evaluator.Value, _ map[string]evaluator.Value) (evaluator.Value, error) {
+func (reg *Registry) builtinRandomFloat(args []evaluator.Value, _ map[string]evaluator.Value) (evaluator.Value, error) {
 	if err := requireArgs("random_float", args, 2); err != nil {
 		return nil, err
 	}
@@ -97,11 +100,11 @@ func builtinRandomFloat(args []evaluator.Value, _ map[string]evaluator.Value) (e
 		return nil, fmt.Errorf("random_float() min must be <= max")
 	}
 
-	val := minVal + rng.Float64()*(maxVal-minVal)
+	val := minVal + reg.rng.Float64()*(maxVal-minVal)
 	return &evaluator.FloatValue{Value: val}, nil
 }
 
-func builtinRandomChoice(args []evaluator.Value, _ map[string]evaluator.Value) (evaluator.Value, error) {
+func (reg *Registry) builtinRandomChoice(args []evaluator.Value, _ map[string]evaluator.Value) (evaluator.Value, error) {
 	if err := requireArgs("random_choice", args, 1); err != nil {
 		return nil, err
 	}
@@ -115,11 +118,11 @@ func builtinRandomChoice(args []evaluator.Value, _ map[string]evaluator.Value) (
 		return nil, fmt.Errorf("random_choice() cannot choose from empty list")
 	}
 
-	idx := rng.Intn(len(list))
+	idx := reg.rng.Intn(len(list))
 	return list[idx], nil
 }
 
-func builtinRandomChoices(args []evaluator.Value, _ map[string]evaluator.Value) (evaluator.Value, error) {
+func (reg *Registry) builtinRandomChoices(args []evaluator.Value, _ map[string]evaluator.Value) (evaluator.Value, error) {
 	if err := requireArgs("random_choices", args, 2); err != nil {
 		return nil, err
 	}
@@ -140,14 +143,14 @@ func builtinRandomChoices(args []evaluator.Value, _ map[string]evaluator.Value) 
 
 	result := make([]evaluator.Value, n)
 	for i := range result {
-		idx := rng.Intn(len(list))
+		idx := reg.rng.Intn(len(list))
 		result[i] = list[idx]
 	}
 
 	return &evaluator.ListValue{Elements: result}, nil
 }
 
-func builtinRandomShuffle(args []evaluator.Value, _ map[string]evaluator.Value) (evaluator.Value, error) {
+func (reg *Registry) builtinRandomShuffle(args []evaluator.Value, _ map[string]evaluator.Value) (evaluator.Value, error) {
 	if err := requireArgs("random_shuffle", args, 1); err != nil {
 		return nil, err
 	}
@@ -162,14 +165,14 @@ func builtinRandomShuffle(args []evaluator.Value, _ map[string]evaluator.Value) 
 	copy(result, list)
 
 	// Shuffle
-	rng.Shuffle(len(result), func(i, j int) {
+	reg.rng.Shuffle(len(result), func(i, j int) {
 		result[i], result[j] = result[j], result[i]
 	})
 
 	return &evaluator.ListValue{Elements: result}, nil
 }
 
-func builtinRandomChance(args []evaluator.Value, _ map[string]evaluator.Value) (evaluator.Value, error) {
+func (reg *Registry) builtinRandomChance(args []evaluator.Value, _ map[string]evaluator.Value) (evaluator.Value, error) {
 	if err := requireArgs("random_chance", args, 1); err != nil {
 		return nil, err
 	}
@@ -183,23 +186,23 @@ func builtinRandomChance(args []evaluator.Value, _ map[string]evaluator.Value) (
 		return nil, fmt.Errorf("random_chance() probability must be between 0 and 1")
 	}
 
-	if rng.Float64() < p {
+	if reg.rng.Float64() < p {
 		return evaluator.TRUE, nil
 	}
 	return evaluator.FALSE, nil
 }
 
-func builtinRandomWeighted(args []evaluator.Value, _ map[string]evaluator.Value) (evaluator.Value, error) {
+func (reg *Registry) builtinRandomWeighted(args []evaluator.Value, _ map[string]evaluator.Value) (evaluator.Value, error) {
 	if err := requireArgs("random_weighted", args, 1); err != nil {
 		return nil, err
 	}
 
-	weights, err := requireMap("random_weighted", args[0])
+	weights, err := requireMapValue("random_weighted", args[0])
 	if err != nil {
 		return nil, err
 	}
 
-	if len(weights) == 0 {
+	if len(weights.Pairs) == 0 {
 		return nil, fmt.Errorf("random_weighted() cannot choose from empty map")
 	}
 
@@ -208,10 +211,11 @@ func builtinRandomWeighted(args []evaluator.Value, _ map[string]evaluator.Value)
 	choices := make([]struct {
 		key    string
 		weight float64
-	}, 0, len(weights))
+	}, 0, len(weights.Pairs))
 
-	for k, v := range weights {
-		w, ok := toFloat(v)
+	// In the order of the map, so that a seed gives the same choice each time.
+	for _, k := range weights.Keys() {
+		w, ok := toFloat(weights.Pairs[k])
 		if !ok {
 			return nil, fmt.Errorf("random_weighted() weights must be numeric")
 		}
@@ -230,7 +234,7 @@ func builtinRandomWeighted(args []evaluator.Value, _ map[string]evaluator.Value)
 	}
 
 	// Select random value
-	r := rng.Float64() * totalWeight
+	r := reg.rng.Float64() * totalWeight
 	cumulative := 0.0
 	for _, c := range choices {
 		cumulative += c.weight
@@ -243,13 +247,13 @@ func builtinRandomWeighted(args []evaluator.Value, _ map[string]evaluator.Value)
 	return &evaluator.StringValue{Value: choices[len(choices)-1].key}, nil
 }
 
-func builtinRandomUuid(args []evaluator.Value, _ map[string]evaluator.Value) (evaluator.Value, error) {
+func (reg *Registry) builtinRandomUuid(args []evaluator.Value, _ map[string]evaluator.Value) (evaluator.Value, error) {
 	if err := requireArgs("random_uuid", args, 0); err != nil {
 		return nil, err
 	}
 
 	b := make([]byte, 16)
-	rng.Read(b)
+	reg.rng.Read(b)
 
 	// Set version (4) and variant bits
 	b[6] = (b[6] & 0x0f) | 0x40
@@ -259,7 +263,7 @@ func builtinRandomUuid(args []evaluator.Value, _ map[string]evaluator.Value) (ev
 	return &evaluator.StringValue{Value: uuid}, nil
 }
 
-func builtinRandomHex(args []evaluator.Value, _ map[string]evaluator.Value) (evaluator.Value, error) {
+func (reg *Registry) builtinRandomHex(args []evaluator.Value, _ map[string]evaluator.Value) (evaluator.Value, error) {
 	if err := requireArgs("random_hex", args, 1); err != nil {
 		return nil, err
 	}
@@ -276,7 +280,7 @@ func builtinRandomHex(args []evaluator.Value, _ map[string]evaluator.Value) (eva
 	const hexChars = "0123456789abcdef"
 	result := make([]byte, n)
 	for i := range result {
-		result[i] = hexChars[rng.Intn(len(hexChars))]
+		result[i] = hexChars[reg.rng.Intn(len(hexChars))]
 	}
 
 	return &evaluator.StringValue{Value: string(result)}, nil
@@ -301,70 +305,70 @@ var loremWords = []string{"lorem", "ipsum", "dolor", "sit", "amet", "consectetur
 
 var emailDomains = []string{"gmail.com", "yahoo.com", "hotmail.com", "outlook.com", "example.com"}
 
-func builtinGenName(args []evaluator.Value, kwargs map[string]evaluator.Value) (evaluator.Value, error) {
+func (reg *Registry) builtinGenName(args []evaluator.Value, kwargs map[string]evaluator.Value) (evaluator.Value, error) {
 	if err := requireArgs("gen_name", args, 0); err != nil {
 		return nil, err
 	}
 
 	// Could use gender kwarg to filter, but for simplicity we just pick random
-	first := firstNames[rng.Intn(len(firstNames))]
-	last := lastNames[rng.Intn(len(lastNames))]
+	first := firstNames[reg.rng.Intn(len(firstNames))]
+	last := lastNames[reg.rng.Intn(len(lastNames))]
 
 	return &evaluator.StringValue{Value: first + " " + last}, nil
 }
 
-func builtinGenFirstName(args []evaluator.Value, _ map[string]evaluator.Value) (evaluator.Value, error) {
+func (reg *Registry) builtinGenFirstName(args []evaluator.Value, _ map[string]evaluator.Value) (evaluator.Value, error) {
 	if err := requireArgs("gen_first_name", args, 0); err != nil {
 		return nil, err
 	}
 
-	return &evaluator.StringValue{Value: firstNames[rng.Intn(len(firstNames))]}, nil
+	return &evaluator.StringValue{Value: firstNames[reg.rng.Intn(len(firstNames))]}, nil
 }
 
-func builtinGenLastName(args []evaluator.Value, _ map[string]evaluator.Value) (evaluator.Value, error) {
+func (reg *Registry) builtinGenLastName(args []evaluator.Value, _ map[string]evaluator.Value) (evaluator.Value, error) {
 	if err := requireArgs("gen_last_name", args, 0); err != nil {
 		return nil, err
 	}
 
-	return &evaluator.StringValue{Value: lastNames[rng.Intn(len(lastNames))]}, nil
+	return &evaluator.StringValue{Value: lastNames[reg.rng.Intn(len(lastNames))]}, nil
 }
 
-func builtinGenEmail(args []evaluator.Value, _ map[string]evaluator.Value) (evaluator.Value, error) {
+func (reg *Registry) builtinGenEmail(args []evaluator.Value, _ map[string]evaluator.Value) (evaluator.Value, error) {
 	if err := requireArgs("gen_email", args, 0); err != nil {
 		return nil, err
 	}
 
-	first := strings.ToLower(firstNames[rng.Intn(len(firstNames))])
-	last := strings.ToLower(lastNames[rng.Intn(len(lastNames))])
-	domain := emailDomains[rng.Intn(len(emailDomains))]
+	first := strings.ToLower(firstNames[reg.rng.Intn(len(firstNames))])
+	last := strings.ToLower(lastNames[reg.rng.Intn(len(lastNames))])
+	domain := emailDomains[reg.rng.Intn(len(emailDomains))]
 
 	email := fmt.Sprintf("%s.%s@%s", first, last, domain)
 	return &evaluator.StringValue{Value: email}, nil
 }
 
-func builtinGenPhone(args []evaluator.Value, _ map[string]evaluator.Value) (evaluator.Value, error) {
+func (reg *Registry) builtinGenPhone(args []evaluator.Value, _ map[string]evaluator.Value) (evaluator.Value, error) {
 	if err := requireArgs("gen_phone", args, 0); err != nil {
 		return nil, err
 	}
 
 	// Generate US-style phone number
-	area := 200 + rng.Intn(800)
-	prefix := 200 + rng.Intn(800)
-	line := rng.Intn(10000)
+	area := 200 + reg.rng.Intn(800)
+	prefix := 200 + reg.rng.Intn(800)
+	line := reg.rng.Intn(10000)
 
 	phone := fmt.Sprintf("(%03d) %03d-%04d", area, prefix, line)
 	return &evaluator.StringValue{Value: phone}, nil
 }
 
-func builtinGenWord(args []evaluator.Value, _ map[string]evaluator.Value) (evaluator.Value, error) {
+func (reg *Registry) builtinGenWord(args []evaluator.Value, _ map[string]evaluator.Value) (evaluator.Value, error) {
 	if err := requireArgs("gen_word", args, 0); err != nil {
 		return nil, err
 	}
 
-	return &evaluator.StringValue{Value: loremWords[rng.Intn(len(loremWords))]}, nil
+	return &evaluator.StringValue{Value: loremWords[reg.rng.Intn(len(loremWords))]}, nil
 }
 
-func builtinGenWords(args []evaluator.Value, _ map[string]evaluator.Value) (evaluator.Value, error) {
+func (reg *Registry) builtinGenWords(args []evaluator.Value, _ map[string]evaluator.Value) (evaluator.Value, error) {
 	if err := requireArgs("gen_words", args, 1); err != nil {
 		return nil, err
 	}
@@ -376,21 +380,21 @@ func builtinGenWords(args []evaluator.Value, _ map[string]evaluator.Value) (eval
 
 	words := make([]string, n)
 	for i := range words {
-		words[i] = loremWords[rng.Intn(len(loremWords))]
+		words[i] = loremWords[reg.rng.Intn(len(loremWords))]
 	}
 
 	return &evaluator.StringValue{Value: strings.Join(words, " ")}, nil
 }
 
-func builtinGenSentence(args []evaluator.Value, _ map[string]evaluator.Value) (evaluator.Value, error) {
+func (reg *Registry) builtinGenSentence(args []evaluator.Value, _ map[string]evaluator.Value) (evaluator.Value, error) {
 	if err := requireArgs("gen_sentence", args, 0); err != nil {
 		return nil, err
 	}
 
-	wordCount := 5 + rng.Intn(10)
+	wordCount := 5 + reg.rng.Intn(10)
 	words := make([]string, wordCount)
 	for i := range words {
-		words[i] = loremWords[rng.Intn(len(loremWords))]
+		words[i] = loremWords[reg.rng.Intn(len(loremWords))]
 	}
 
 	sentence := strings.Join(words, " ")
@@ -399,19 +403,19 @@ func builtinGenSentence(args []evaluator.Value, _ map[string]evaluator.Value) (e
 	return &evaluator.StringValue{Value: sentence}, nil
 }
 
-func builtinGenParagraph(args []evaluator.Value, _ map[string]evaluator.Value) (evaluator.Value, error) {
+func (reg *Registry) builtinGenParagraph(args []evaluator.Value, _ map[string]evaluator.Value) (evaluator.Value, error) {
 	if err := requireArgs("gen_paragraph", args, 0); err != nil {
 		return nil, err
 	}
 
-	sentenceCount := 3 + rng.Intn(5)
+	sentenceCount := 3 + reg.rng.Intn(5)
 	sentences := make([]string, sentenceCount)
 
 	for i := range sentences {
-		wordCount := 5 + rng.Intn(10)
+		wordCount := 5 + reg.rng.Intn(10)
 		words := make([]string, wordCount)
 		for j := range words {
-			words[j] = loremWords[rng.Intn(len(loremWords))]
+			words[j] = loremWords[reg.rng.Intn(len(loremWords))]
 		}
 		sentence := strings.Join(words, " ")
 		sentences[i] = strings.ToUpper(string(sentence[0])) + sentence[1:] + "."
@@ -420,7 +424,7 @@ func builtinGenParagraph(args []evaluator.Value, _ map[string]evaluator.Value) (
 	return &evaluator.StringValue{Value: strings.Join(sentences, " ")}, nil
 }
 
-func builtinGenLorem(args []evaluator.Value, kwargs map[string]evaluator.Value) (evaluator.Value, error) {
+func (reg *Registry) builtinGenLorem(args []evaluator.Value, kwargs map[string]evaluator.Value) (evaluator.Value, error) {
 	if err := requireArgs("gen_lorem", args, 0); err != nil {
 		return nil, err
 	}
@@ -434,7 +438,7 @@ func builtinGenLorem(args []evaluator.Value, kwargs map[string]evaluator.Value) 
 
 	words := make([]string, wordCount)
 	for i := range words {
-		words[i] = loremWords[rng.Intn(len(loremWords))]
+		words[i] = loremWords[reg.rng.Intn(len(loremWords))]
 	}
 
 	// Capitalize first word and add periods
@@ -444,27 +448,27 @@ func builtinGenLorem(args []evaluator.Value, kwargs map[string]evaluator.Value) 
 	return &evaluator.StringValue{Value: text}, nil
 }
 
-func builtinGenColor(args []evaluator.Value, _ map[string]evaluator.Value) (evaluator.Value, error) {
+func (reg *Registry) builtinGenColor(args []evaluator.Value, _ map[string]evaluator.Value) (evaluator.Value, error) {
 	if err := requireArgs("gen_color", args, 0); err != nil {
 		return nil, err
 	}
 
-	r := rng.Intn(256)
-	g := rng.Intn(256)
-	b := rng.Intn(256)
+	r := reg.rng.Intn(256)
+	g := reg.rng.Intn(256)
+	b := reg.rng.Intn(256)
 
 	color := fmt.Sprintf("#%02x%02x%02x", r, g, b)
 	return &evaluator.StringValue{Value: color}, nil
 }
 
-func builtinGenRgb(args []evaluator.Value, _ map[string]evaluator.Value) (evaluator.Value, error) {
+func (reg *Registry) builtinGenRgb(args []evaluator.Value, _ map[string]evaluator.Value) (evaluator.Value, error) {
 	if err := requireArgs("gen_rgb", args, 0); err != nil {
 		return nil, err
 	}
 
-	r := rng.Intn(256)
-	g := rng.Intn(256)
-	b := rng.Intn(256)
+	r := reg.rng.Intn(256)
+	g := reg.rng.Intn(256)
+	b := reg.rng.Intn(256)
 
 	return &evaluator.ListValue{
 		Elements: []evaluator.Value{
