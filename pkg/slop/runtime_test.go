@@ -934,3 +934,37 @@ func TestCountedSelectionInAPipe(t *testing.T) {
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "take() requires int argument, got list")
 }
+
+func TestJSONParseNumbers(t *testing.T) {
+	for text, want := range map[string]any{
+		"42":                   int64(42),
+		"-7":                   int64(-7),
+		"1.0":                  int64(1),
+		"1e3":                  int64(1000),
+		"1.5":                  1.5,
+		"9007199254740993":     int64(9007199254740993),
+		"-9007199254740993":    int64(-9007199254740993),
+		"9223372036854775807":  int64(9223372036854775807),
+		"9223372036854775808":  float64(9223372036854775808),
+		"-9223372036854775808": int64(-9223372036854775808),
+	} {
+		t.Run(text, func(t *testing.T) {
+			for _, code := range []string{
+				`json_parse("` + text + `")`,
+				`json_parse("{\"n\": [` + text + `]}").n[0]`,
+			} {
+				result, err := NewRuntime().Execute(code)
+				require.NoError(t, err)
+				assert.Equal(t, want, ValueToGo(result), code)
+			}
+		})
+	}
+	result, err := NewRuntime().Execute(`json_stringify(json_parse("{\"id\": 9007199254740993}"))`)
+	require.NoError(t, err)
+	assert.Equal(t, `{"id":9007199254740993}`, result.String())
+
+	for _, text := range []string{"1e999", "1 2", "{", ""} {
+		_, err := NewRuntime().Execute(`json_parse("` + text + `")`)
+		assert.ErrorContains(t, err, "json_parse() invalid JSON", text)
+	}
+}

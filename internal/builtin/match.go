@@ -3,7 +3,6 @@
 package builtin
 
 import (
-	"encoding/json"
 	"fmt"
 	"regexp"
 	"strconv"
@@ -72,11 +71,11 @@ var defaultPatterns = map[string]PatternSpec{
 	"json": {
 		Regex: `(?:\{[^{}]*(?:\{[^{}]*\}[^{}]*)*\}|\[[^\[\]]*(?:\[[^\[\]]*\][^\[\]]*)*\])`,
 		Converter: func(s string) (evaluator.Value, error) {
-			var data interface{}
-			if err := json.Unmarshal([]byte(s), &data); err != nil {
+			val, err := parseJSON(s)
+			if err != nil {
 				return nil, fmt.Errorf("invalid JSON: %s", err)
 			}
-			return jsonToValue(data), nil
+			return val, nil
 		},
 	},
 
