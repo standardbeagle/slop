@@ -1434,11 +1434,6 @@ func (e *Evaluator) evalForStatement(node *ast.ForStatement) (Value, error) {
 			return nil, err
 		}
 
-		// Check wall-clock limit so compute-bound loops also honor MaxDuration.
-		if err := e.ctx.CheckDuration(); err != nil {
-			return nil, err
-		}
-
 		// Give closures a stable binding for this iteration rather than
 		// reusing the loop scope's variables on the next iteration.
 		e.frame.PushScope()
@@ -1731,6 +1726,11 @@ func (e *Evaluator) evalTryStatement(node *ast.TryStatement) (Value, error) {
 			if catchResult, catchErr := e.evalBlock(catch.Body); catchErr == nil {
 				return catchResult, nil
 			}
+		}
+		// The catch block may have failed because the time is up. Say so: the
+		// first error would hide why the script ended.
+		if limitErr := e.ctx.CheckDuration(); limitErr != nil {
+			return nil, limitErr
 		}
 		return nil, err
 	}

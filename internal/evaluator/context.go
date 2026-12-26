@@ -571,13 +571,15 @@ func (c *Context) GetPauseMessage() string {
 	return c.pauseMessage
 }
 
-// IncrementIterations increments the iteration counter and checks limits.
+// IncrementIterations counts one round of a loop, a comprehension or a builtin
+// that calls back into the script (map, filter, ...), and checks the iteration
+// and the wall-clock limit.
 func (c *Context) IncrementIterations() error {
 	c.Limits.IterationCount++
 	if c.Limits.MaxIterations > 0 && c.Limits.IterationCount > c.Limits.MaxIterations {
 		return fmt.Errorf("iteration limit exceeded (%d)", c.Limits.MaxIterations)
 	}
-	return nil
+	return c.CheckDuration()
 }
 
 // IncrementLLMCalls increments the LLM call counter and checks limits.
@@ -605,7 +607,13 @@ func (c *Context) IncrementAPICalls() error {
 // against stack-exhaustion DoS regardless of caller configuration. The counter
 // is decremented before returning the error so a recovered/caught overflow does
 // not leave the depth permanently inflated.
+//
+// It also checks the wall-clock limit: a function that calls itself twice needs
+// no loop to run for longer than anyone can wait, however small the depth cap.
 func (c *Context) EnterCall() error {
+	if err := c.CheckDuration(); err != nil {
+		return err
+	}
 	max := c.Limits.MaxCallDepth
 	if max <= 0 {
 		max = DefaultMaxCallDepth
