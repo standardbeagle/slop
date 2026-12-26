@@ -34,7 +34,7 @@ type Lexer struct {
 // of a match inside brackets need them, so they are a scope of their own.
 type scope struct {
 	block   bool  // the arms of a match, not a bracket
-	matches int   // bracket: match keywords whose colon is still to come
+	matches []int // bracket: indentation of each match whose colon is still to come
 	outer   []int // block: indentStack to go back to when it ends
 }
 
@@ -346,18 +346,21 @@ func (l *Lexer) trackScope(t TokenType) {
 		}
 	case MATCH:
 		if l.inBrackets() {
-			l.scopes[len(l.scopes)-1].matches++
+			s := &l.scopes[len(l.scopes)-1]
+			s.matches = append(s.matches, l.lineIndent)
 		}
 	case COLON:
-		if !l.inBrackets() || l.scopes[len(l.scopes)-1].matches == 0 {
+		if !l.inBrackets() || len(l.scopes[len(l.scopes)-1].matches) == 0 {
 			return
 		}
-		l.scopes[len(l.scopes)-1].matches--
+		s := &l.scopes[len(l.scopes)-1]
+		indent := s.matches[len(s.matches)-1]
+		s.matches = s.matches[:len(s.matches)-1]
 		if l.prevType == MATCH {
 			return // an argument or key named match
 		}
 		l.scopes = append(l.scopes, scope{block: true, outer: l.indentStack})
-		l.indentStack = []int{l.lineIndent}
+		l.indentStack = []int{indent}
 	}
 }
 
@@ -401,8 +404,9 @@ func (l *Lexer) scanToken() Token {
 		l.skipLineBreaks()
 	}
 
-	// The bracket around a match may close on the line of the last arm
-	if (l.ch == ')' || l.ch == ']' || l.ch == '}') && len(l.scopes) > 0 && !l.inBrackets() {
+	// The line of the last arm of a match inside brackets may also hold the comma
+	// after the match, or the closing bracket: an arm has neither of its own
+	if (l.ch == ',' || l.ch == ')' || l.ch == ']' || l.ch == '}') && len(l.scopes) > 0 && !l.inBrackets() {
 		if len(l.indentStack) > 1 {
 			l.indentStack = l.indentStack[:len(l.indentStack)-1]
 			return Token{Type: DEDENT, Literal: "", Line: l.line, Column: l.column}

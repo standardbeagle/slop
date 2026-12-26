@@ -32,12 +32,17 @@ func TestBracketsSpanLines(t *testing.T) {
 			"def f():\n    x = [\n1,\n            2\n  ]\n    if x[0] == 1:\n        x = {\n            a: x\n        }\n    return x\nf()",
 			"{a: [1, 2]}",
 		},
-		"head of a block":        {"n = 0\nfor x in [\n    1,\n    2\n]:\n    n += x\nn", "3"},
-		"match in a list":        {"[\n    match 2:\n        1 -> \"a\"\n        _ -> \"b\"\n    ,\n    3\n]", "[b, 3]"},
-		"match closed at once":   {"y = pair(0, match 1:\n    1 -> \"a\"\n    _ -> \"b\")\ny", "[0, a]"},
-		"match in a match":       {"[match 1:\n    1 -> match 2:\n        2 -> \"in\"\n    _ -> \"b\"\n]", "[in]"},
-		"lines in an arm":        {"[match 1:\n    1 -> [\n  5,\n  6\n]\n    _ -> 0\n]", "[[5, 6]]"},
-		"match on several lines": {"[match pair(\n    1,\n    2\n):\n    [1, 2] -> \"yes\"\n    _ -> \"no\"\n]", "[yes]"},
+		"head of a block":              {"n = 0\nfor x in [\n    1,\n    2\n]:\n    n += x\nn", "3"},
+		"match in a list":              {"[\n    match 2:\n        1 -> \"a\"\n        _ -> \"b\"\n    ,\n    3\n]", "[b, 3]"},
+		"match closed at once":         {"y = pair(0, match 1:\n    1 -> \"a\"\n    _ -> \"b\")\ny", "[0, a]"},
+		"match in a match":             {"[match 1:\n    1 -> match 2:\n        2 -> \"in\"\n    _ -> \"b\"\n]", "[in]"},
+		"lines in an arm":              {"[match 1:\n    1 -> [\n  5,\n  6\n]\n    _ -> 0\n]", "[[5, 6]]"},
+		"comma after the last arm":     {"[\n    match 1:\n        1 -> \"a\",\n    2\n]", "[a, 2]"},
+		"comma after a match argument": {"pair(\n    match 1:\n        1 -> \"a\",\n    b: 2,\n)", "[a, 2]"},
+		"comma ends both matches":      {"[match 1:\n    1 -> match 2:\n        2 -> \"in\",\n    3\n]", "[in, 3]"},
+		"commas inside an arm":         {"[match 1:\n    1 -> pair(1, 2),\n]", "[[1, 2]]"},
+		"arms as deep as the subject":  {"x = [\n    match (\n        1\n        ):\n        1 -> \"a\"\n        _ -> \"b\"\n]\nx", "[a]"},
+		"match on several lines":       {"[match pair(\n    1,\n    2\n):\n    [1, 2] -> \"yes\"\n    _ -> \"no\"\n]", "[yes]"},
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
@@ -49,7 +54,7 @@ func TestBracketsSpanLines(t *testing.T) {
 func TestAnOpenBracketIsAParseError(t *testing.T) {
 	for _, script := range []string{
 		"x = [1,\n    2\ny = 3", "x = {\n    a: 1\n", "[\n", "[,]", "[1,,2]", "{,}", "{a: 1,,}",
-		"[match 1:\n    1 -> 2", "[match 1:\n]", "[1\n2]", "f(1\n2)", "]", ")\nx = 1",
+		"[match 1:\n    1 -> 2", "[match 1:\n]", "[match 1:\n    1 -> 2,\n    2 -> 3\n]", "[1\n2]", "f(1\n2)", "]", ")\nx = 1",
 	} {
 		p := parser.New(lexer.New(script))
 		p.ParseProgram()
