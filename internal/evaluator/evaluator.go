@@ -1482,9 +1482,9 @@ func (e *Evaluator) makeIterator(val Value) (*IteratorValue, error) {
 		}, nil
 
 	case *StringValue:
-		items := make([]Value, len(v.Value))
-		for i, ch := range v.Value {
-			items[i] = &StringValue{Value: string(ch)}
+		items := make([]Value, 0, len(v.Value))
+		for _, ch := range v.Value {
+			items = append(items, &StringValue{Value: string(ch)})
 		}
 		return &IteratorValue{
 			Type_:   "string",
