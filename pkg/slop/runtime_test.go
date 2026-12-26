@@ -914,3 +914,23 @@ func TestMapWithoutOrderIsNotEmpty(t *testing.T) {
 	m.Set("0", NewIntValue(3))
 	assert.Equal(t, "{0: 3, a: 2, b: 1}", m.String())
 }
+
+func TestCountedSelectionInAPipe(t *testing.T) {
+	for code, want := range map[string]string{
+		"[1, 2, 3] | take(2)":   "[1, 2]",
+		"[1, 2, 3] | drop(2)":   "[3]",
+		"[1, 2, 3] | chunk(2)":  "[[1, 2], [3]]",
+		"[1, 2, 3] | window(2)": "[[1, 2], [2, 3]]",
+		"take(2, [1, 2, 3])":    "[1, 2]",
+		"window(2, [1, 2, 3])":  "[[1, 2], [2, 3]]",
+	} {
+		t.Run(code, func(t *testing.T) {
+			result, err := NewRuntime().Execute(code)
+			require.NoError(t, err)
+			assert.Equal(t, want, result.String())
+		})
+	}
+	_, err := NewRuntime().Execute("take([1], [2])")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "take() requires int argument, got list")
+}

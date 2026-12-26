@@ -266,10 +266,20 @@ func (r *Registry) builtinDedup(args []evaluator.Value, kwargs map[string]evalua
 
 // Selection
 
+// numberFirst puts the arguments of take, drop, chunk and window in the order
+// (number, list). A pipe puts its left side first: list | take(2).
+func numberFirst(args []evaluator.Value) []evaluator.Value {
+	if _, ok := args[0].(*evaluator.ListValue); ok {
+		return []evaluator.Value{args[1], args[0]}
+	}
+	return args
+}
+
 func builtinTake(args []evaluator.Value, _ map[string]evaluator.Value) (evaluator.Value, error) {
 	if err := requireArgs("take", args, 2); err != nil {
 		return nil, err
 	}
+	args = numberFirst(args)
 
 	n, err := requireInt("take", args[0])
 	if err != nil {
@@ -295,6 +305,7 @@ func builtinDrop(args []evaluator.Value, _ map[string]evaluator.Value) (evaluato
 	if err := requireArgs("drop", args, 2); err != nil {
 		return nil, err
 	}
+	args = numberFirst(args)
 
 	n, err := requireInt("drop", args[0])
 	if err != nil {
@@ -493,6 +504,7 @@ func builtinChunk(args []evaluator.Value, _ map[string]evaluator.Value) (evaluat
 	if err := requireArgs("chunk", args, 2); err != nil {
 		return nil, err
 	}
+	args = numberFirst(args)
 
 	n, err := requireInt("chunk", args[0])
 	if err != nil {
@@ -523,6 +535,7 @@ func builtinWindow(args []evaluator.Value, _ map[string]evaluator.Value) (evalua
 	if err := requireArgs("window", args, 2); err != nil {
 		return nil, err
 	}
+	args = numberFirst(args)
 
 	n, err := requireInt("window", args[0])
 	if err != nil {
