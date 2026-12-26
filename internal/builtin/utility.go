@@ -1,6 +1,7 @@
 package builtin
 
 import (
+	"bytes"
 	"crypto/hmac"
 	"crypto/md5"
 	"crypto/sha256"
@@ -11,6 +12,7 @@ import (
 	"fmt"
 	"html"
 	"maps"
+	"math"
 	"net/mail"
 	"net/url"
 	"regexp"
@@ -220,47 +222,79 @@ func builtinJsonParse(args []evaluator.Value, _ map[string]evaluator.Value) (eva
 		return nil, err
 	}
 
-	var data interface{}
-	if err := json.Unmarshal([]byte(s), &data); err != nil {
+	val, err := parseJSON(s)
+	if err != nil {
 		return nil, fmt.Errorf("json_parse() invalid JSON: %s", err)
 	}
-
-	return jsonToValue(data), nil
+	return val, nil
 }
 
-func jsonToValue(data interface{}) evaluator.Value {
+// parseJSON turns a JSON text into a value. Whole numbers that fit an int stay
+// exact: decoded as float64 they would be rounded from 2^53 on.
+func parseJSON(s string) (evaluator.Value, error) {
+	// Unmarshal, unlike a Decoder, refuses text after the value.
+	var raw json.RawMessage
+	if err := json.Unmarshal([]byte(s), &raw); err != nil {
+		return nil, err
+	}
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+	var data interface{}
+	if err := dec.Decode(&data); err != nil {
+		return nil, err
+	}
+	return jsonToValue(data)
+}
+
+func jsonNumberToValue(n json.Number) (evaluator.Value, error) {
+	if i, err := n.Int64(); err == nil {
+		return &evaluator.IntValue{Value: i}, nil
+	}
+	f, err := n.Float64()
+	if err != nil {
+		return nil, fmt.Errorf("number out of range: %s", n)
+	}
+	// 1.0 and 1e3 are whole numbers too. 2^63 itself does not fit an int64.
+	if f == math.Trunc(f) && f >= -(1<<63) && f < 1<<63 {
+		return &evaluator.IntValue{Value: int64(f)}, nil
+	}
+	return &evaluator.FloatValue{Value: f}, nil
+}
+
+func jsonToValue(data interface{}) (evaluator.Value, error) {
 	switch v := data.(type) {
 	case nil:
-		return evaluator.NONE
+		return evaluator.NONE, nil
 	case bool:
-		if v {
-			return evaluator.TRUE
-		}
-		return evaluator.FALSE
-	case float64:
-		// Check if it's actually an integer
-		if v == float64(int64(v)) {
-			return &evaluator.IntValue{Value: int64(v)}
-		}
-		return &evaluator.FloatValue{Value: v}
+		return evaluator.NewBool(v), nil
+	case json.Number:
+		return jsonNumberToValue(v)
 	case string:
-		return &evaluator.StringValue{Value: v}
+		return &evaluator.StringValue{Value: v}, nil
 	case []interface{}:
 		items := make([]evaluator.Value, len(v))
 		for i, item := range v {
-			items[i] = jsonToValue(item)
+			val, err := jsonToValue(item)
+			if err != nil {
+				return nil, err
+			}
+			items[i] = val
 		}
-		return &evaluator.ListValue{Elements: items}
+		return &evaluator.ListValue{Elements: items}, nil
 	case map[string]interface{}:
 		// Sorted, for the decoded map has lost the order of the text and a script
 		// should give the same output each time it runs.
 		result := evaluator.NewMapValue()
 		for _, k := range slices.Sorted(maps.Keys(v)) {
-			result.Set(k, jsonToValue(v[k]))
+			val, err := jsonToValue(v[k])
+			if err != nil {
+				return nil, err
+			}
+			result.Set(k, val)
 		}
-		return result
+		return result, nil
 	default:
-		return &evaluator.StringValue{Value: fmt.Sprintf("%v", v)}
+		return nil, fmt.Errorf("unexpected JSON value of type %T", v)
 	}
 }
 

@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Recursion through deeply nested expressions ends with an error; the call depth alone did not bound the stack.
 - Maps returned by `json_parse`, `merge`, `dict`, `copy` and `group` print with their content instead of as `{}`, can be looped over, and keep it in a checkpoint. `keys`, `values`, `items` and `list` give the keys in the order of the map.
 - `take`, `drop`, `chunk` and `window` work in a pipe, as documented: `[1, 2, 3] | take(2)`. The number may still come first.
+- `json_parse` and the `json` pattern of `match` keep whole numbers exact up to the size of an int; from 2^53 on they were rounded.
 
 ## [0.2.0] - 2026-01-15
 
