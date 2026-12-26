@@ -19,9 +19,23 @@ type Lexer struct {
 	column  int
 
 	// Indentation tracking
-	indentStack []int  // stack of indentation levels
+	indentStack []int   // stack of indentation levels
 	pendingToks []Token // tokens to emit before next read
-	atLineStart bool   // whether we're at the start of a line
+	atLineStart bool    // whether we're at the start of a line
+	lineIndent  int     // indentation of the current line, also inside brackets
+
+	// Open brackets, and match blocks inside of them, innermost last
+	scopes   []scope
+	prevType TokenType // type of the token returned last
+}
+
+// scope is what decides whether a line break means something. Inside brackets
+// it does not: neither NEWLINE nor INDENT or DEDENT is emitted there. The arms
+// of a match inside brackets need them, so they are a scope of their own.
+type scope struct {
+	block   bool  // the arms of a match, not a bracket
+	matches int   // bracket: match keywords whose colon is still to come
+	outer   []int // block: indentStack to go back to when it ends
 }
 
 // tokenHandlers maps characters to their handler functions.
@@ -315,6 +329,54 @@ func handleGreater(l *Lexer) Token {
 
 // NextToken returns the next token from the input.
 func (l *Lexer) NextToken() Token {
+	tok := l.scanToken()
+	l.trackScope(tok.Type)
+	l.prevType = tok.Type
+	return tok
+}
+
+// trackScope opens and closes scopes by the token just read.
+func (l *Lexer) trackScope(t TokenType) {
+	switch t {
+	case LPAREN, LBRACK, LBRACE, OPTLBRACK:
+		l.scopes = append(l.scopes, scope{})
+	case RPAREN, RBRACK, RBRACE:
+		if len(l.scopes) > 0 {
+			l.scopes = l.scopes[:len(l.scopes)-1]
+		}
+	case MATCH:
+		if l.inBrackets() {
+			l.scopes[len(l.scopes)-1].matches++
+		}
+	case COLON:
+		if !l.inBrackets() || l.scopes[len(l.scopes)-1].matches == 0 {
+			return
+		}
+		l.scopes[len(l.scopes)-1].matches--
+		if l.prevType == MATCH {
+			return // an argument or key named match
+		}
+		l.scopes = append(l.scopes, scope{block: true, outer: l.indentStack})
+		l.indentStack = []int{l.lineIndent}
+	}
+}
+
+func (l *Lexer) inBrackets() bool {
+	return len(l.scopes) > 0 && !l.scopes[len(l.scopes)-1].block
+}
+
+// endBlock leaves a match block inside brackets once all its indentation is
+// closed, and reports whether it did.
+func (l *Lexer) endBlock() bool {
+	if len(l.scopes) == 0 || l.inBrackets() || len(l.indentStack) > 1 {
+		return false
+	}
+	l.indentStack = l.scopes[len(l.scopes)-1].outer
+	l.scopes = l.scopes[:len(l.scopes)-1]
+	return true
+}
+
+func (l *Lexer) scanToken() Token {
 	// Return pending tokens first (from indent/dedent processing)
 	if len(l.pendingToks) > 0 {
 		tok := l.pendingToks[0]
@@ -325,7 +387,9 @@ func (l *Lexer) NextToken() Token {
 	// Handle indentation at line start
 	if l.atLineStart {
 		l.atLineStart = false
-		if toks := l.processIndentation(); len(toks) > 0 {
+		toks := l.processIndentation()
+		l.endBlock()
+		if len(toks) > 0 {
 			tok := toks[0]
 			l.pendingToks = append(l.pendingToks, toks[1:]...)
 			return tok
@@ -333,6 +397,18 @@ func (l *Lexer) NextToken() Token {
 	}
 
 	l.skipWhitespace()
+	if l.inBrackets() {
+		l.skipLineBreaks()
+	}
+
+	// The bracket around a match may close on the line of the last arm
+	if (l.ch == ')' || l.ch == ']' || l.ch == '}') && len(l.scopes) > 0 && !l.inBrackets() {
+		if len(l.indentStack) > 1 {
+			l.indentStack = l.indentStack[:len(l.indentStack)-1]
+			return Token{Type: DEDENT, Literal: "", Line: l.line, Column: l.column}
+		}
+		l.endBlock()
+	}
 
 	// Check if there's a registered handler for this character
 	if handler, ok := tokenHandlers[l.ch]; ok {
@@ -352,6 +428,9 @@ func (l *Lexer) NextToken() Token {
 			tok.Literal = ""
 			return tok
 		}
+		if l.endBlock() {
+			return l.scanToken()
+		}
 		tok.Type = EOF
 		tok.Literal = ""
 
@@ -365,7 +444,7 @@ func (l *Lexer) NextToken() Token {
 
 	case '#':
 		l.skipComment()
-		return l.NextToken()
+		return l.scanToken()
 
 	case '"', '\'':
 		tok.Type = STRING
@@ -399,6 +478,36 @@ func (l *Lexer) skipWhitespace() {
 	}
 }
 
+// skipLineBreaks skips line breaks and comments, and the white space around them.
+func (l *Lexer) skipLineBreaks() {
+	for l.ch == '\n' || l.ch == '#' {
+		if l.ch == '#' {
+			l.skipComment()
+			continue
+		}
+		l.readChar()
+		l.line++
+		l.column = 0
+		l.lineIndent = l.readIndent()
+		l.skipWhitespace()
+	}
+}
+
+// readIndent reads the white space at the start of a line and returns its width.
+func (l *Lexer) readIndent() int {
+	indent := 0
+	for l.ch == ' ' {
+		indent++
+		l.readChar()
+	}
+	// A tab counts as 4 spaces
+	for l.ch == '\t' {
+		indent += 4
+		l.readChar()
+	}
+	return indent
+}
+
 func (l *Lexer) skipComment() {
 	for l.ch != '\n' && l.ch != 0 {
 		l.readChar()
@@ -408,20 +517,9 @@ func (l *Lexer) skipComment() {
 func (l *Lexer) processIndentation() []Token {
 	// Skip blank lines and comments
 	for {
-		indent := 0
 		startLine := l.line
 		startCol := l.column
-
-		// Count leading spaces
-		for l.ch == ' ' {
-			indent++
-			l.readChar()
-		}
-		// Handle tabs (count as 4 spaces each)
-		for l.ch == '\t' {
-			indent += 4
-			l.readChar()
-		}
+		indent := l.readIndent()
 
 		// Skip blank lines
 		if l.ch == '\n' {
@@ -444,6 +542,7 @@ func (l *Lexer) processIndentation() []Token {
 		}
 
 		// Process indentation change
+		l.lineIndent = indent
 		currentIndent := l.indentStack[len(l.indentStack)-1]
 		var toks []Token
 

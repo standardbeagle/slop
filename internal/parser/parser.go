@@ -845,9 +845,7 @@ func (p *Parser) parseMapLiteralRest(startToken lexer.Token, firstKey ast.Expres
 	}
 	pairs[firstKey] = firstValue
 
-	for p.peekTokenIs(lexer.COMMA) {
-		p.nextToken() // comma
-		p.nextToken() // key
+	for p.nextItem(lexer.RBRACE) {
 		key := p.parseExpression(LOWEST)
 		if key == nil {
 			return nil
@@ -876,19 +874,8 @@ func (p *Parser) parseMapLiteralRest(startToken lexer.Token, firstKey ast.Expres
 }
 
 func (p *Parser) parseSetLiteralRest(startToken lexer.Token, first ast.Expression) ast.Expression {
-	elements := []ast.Expression{first}
-
-	for p.peekTokenIs(lexer.COMMA) {
-		p.nextToken() // comma
-		p.nextToken() // element
-		element := p.parseExpression(LOWEST)
-		if element == nil {
-			return nil
-		}
-		elements = append(elements, element)
-	}
-
-	if !p.expectPeek(lexer.RBRACE) {
+	elements := p.parseExpressionListRest(first, lexer.RBRACE)
+	if elements == nil {
 		return nil
 	}
 
@@ -1082,24 +1069,15 @@ func (p *Parser) parseCallArguments() ([]ast.Expression, map[string]ast.Expressi
 	args := []ast.Expression{}
 	kwargs := make(map[string]ast.Expression)
 
-	// Skip any whitespace tokens inside parens
-	p.skipWhitespaceTokens()
-
 	if p.peekTokenIs(lexer.RPAREN) {
 		p.nextToken()
 		return args, kwargs
 	}
 
 	p.nextToken()
-	p.skipWhitespaceTokens()
 
 	for {
-		// Skip any whitespace at start of argument
-		for p.curTokenIs(lexer.NEWLINE) || p.curTokenIs(lexer.INDENT) || p.curTokenIs(lexer.DEDENT) {
-			p.nextToken()
-		}
-
-		// Check if we hit closing paren
+		// A comma may stand after the last argument
 		if p.curTokenIs(lexer.RPAREN) {
 			return args, kwargs
 		}
@@ -1123,9 +1101,6 @@ func (p *Parser) parseCallArguments() ([]ast.Expression, map[string]ast.Expressi
 			args = append(args, arg)
 		}
 
-		// Skip whitespace before comma or closing paren
-		p.skipWhitespaceTokens()
-
 		if !p.peekTokenIs(lexer.COMMA) {
 			break
 		}
@@ -1133,21 +1108,11 @@ func (p *Parser) parseCallArguments() ([]ast.Expression, map[string]ast.Expressi
 		p.nextToken() // next arg
 	}
 
-	// Skip final whitespace
-	p.skipWhitespaceTokens()
-
 	if !p.expectPeek(lexer.RPAREN) {
 		return nil, nil
 	}
 
 	return args, kwargs
-}
-
-// skipWhitespaceTokens skips NEWLINE, INDENT, DEDENT tokens when inside delimiters
-func (p *Parser) skipWhitespaceTokens() {
-	for p.peekTokenIs(lexer.NEWLINE) || p.peekTokenIs(lexer.INDENT) || p.peekTokenIs(lexer.DEDENT) {
-		p.nextToken()
-	}
 }
 
 func (p *Parser) parseIndexExpression(left ast.Expression) ast.Expression {
@@ -1275,18 +1240,18 @@ func (p *Parser) parseLambdaInfix(left ast.Expression) ast.Expression {
 	}
 }
 
-func (p *Parser) parseExpressionList(end lexer.TokenType) []ast.Expression {
-	if p.peekTokenIs(end) {
-		p.nextToken()
-		return []ast.Expression{}
+// nextItem moves past a comma to the item behind it. It reports false when there
+// is no comma, or when only the closing token follows it.
+func (p *Parser) nextItem(end lexer.TokenType) bool {
+	if !p.peekTokenIs(lexer.COMMA) {
+		return false
 	}
-
 	p.nextToken()
-	expression := p.parseExpression(LOWEST)
-	if expression == nil {
-		return nil
+	if p.peekTokenIs(end) {
+		return false
 	}
-	return p.parseExpressionListRest(expression, end)
+	p.nextToken()
+	return true
 }
 
 // parseExpressionListRest parses what follows the first expression of a list,
@@ -1294,9 +1259,7 @@ func (p *Parser) parseExpressionList(end lexer.TokenType) []ast.Expression {
 func (p *Parser) parseExpressionListRest(first ast.Expression, end lexer.TokenType) []ast.Expression {
 	list := []ast.Expression{first}
 
-	for p.peekTokenIs(lexer.COMMA) {
-		p.nextToken()
-		p.nextToken()
+	for p.nextItem(end) {
 		expression := p.parseExpression(LOWEST)
 		if expression == nil {
 			return nil
