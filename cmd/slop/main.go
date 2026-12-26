@@ -409,27 +409,35 @@ func printValue(v evaluator.Value) {
 	case *evaluator.BoolValue:
 		fmt.Println(val.Value)
 	case *evaluator.ListValue:
-		fmt.Println(formatList(val))
+		fmt.Println(formatValue(val, &evaluator.Walk{}))
 	case *evaluator.MapValue:
-		fmt.Println(formatMap(val))
+		fmt.Println(formatValue(val, &evaluator.Walk{}))
 	default:
 		fmt.Println(v.String())
 	}
 }
 
-func formatList(list *evaluator.ListValue) string {
+func formatList(list *evaluator.ListValue, walk *evaluator.Walk) string {
+	if walk.Enter(list) != nil {
+		return "[...]"
+	}
+	defer walk.Leave(list)
 	result := "["
 	for i, elem := range list.Elements {
 		if i > 0 {
 			result += ", "
 		}
-		result += formatValue(elem)
+		result += formatValue(elem, walk)
 	}
 	result += "]"
 	return result
 }
 
-func formatMap(m *evaluator.MapValue) string {
+func formatMap(m *evaluator.MapValue, walk *evaluator.Walk) string {
+	if walk.Enter(m) != nil {
+		return "{...}"
+	}
+	defer walk.Leave(m)
 	result := "{"
 	first := true
 	for _, key := range m.Keys() {
@@ -438,13 +446,13 @@ func formatMap(m *evaluator.MapValue) string {
 		}
 		first = false
 		val, _ := m.Get(key)
-		result += fmt.Sprintf("%s: %s", key, formatValue(val))
+		result += fmt.Sprintf("%s: %s", key, formatValue(val, walk))
 	}
 	result += "}"
 	return result
 }
 
-func formatValue(v evaluator.Value) string {
+func formatValue(v evaluator.Value, walk *evaluator.Walk) string {
 	switch val := v.(type) {
 	case *evaluator.StringValue:
 		return fmt.Sprintf("%q", val.Value)
@@ -457,9 +465,9 @@ func formatValue(v evaluator.Value) string {
 	case *evaluator.NoneValue:
 		return "none"
 	case *evaluator.ListValue:
-		return formatList(val)
+		return formatList(val, walk)
 	case *evaluator.MapValue:
-		return formatMap(val)
+		return formatMap(val, walk)
 	default:
 		return v.String()
 	}

@@ -303,10 +303,12 @@ func builtinJsonStringify(args []evaluator.Value, kwargs map[string]evaluator.Va
 		return nil, err
 	}
 
-	data := valueToJson(args[0])
+	data, err := valueToJson(args[0], &evaluator.Walk{})
+	if err != nil {
+		return nil, fmt.Errorf("json_stringify() error: %s", err)
+	}
 
 	var bytes []byte
-	var err error
 
 	indent := 0
 	if iv, ok := kwargs["indent"]; ok {
@@ -328,32 +330,48 @@ func builtinJsonStringify(args []evaluator.Value, kwargs map[string]evaluator.Va
 	return &evaluator.StringValue{Value: string(bytes)}, nil
 }
 
-func valueToJson(val evaluator.Value) interface{} {
+func valueToJson(val evaluator.Value, walk *evaluator.Walk) (interface{}, error) {
 	switch v := val.(type) {
 	case *evaluator.NoneValue:
-		return nil
+		return nil, nil
 	case *evaluator.BoolValue:
-		return v.Value
+		return v.Value, nil
 	case *evaluator.IntValue:
-		return v.Value
+		return v.Value, nil
 	case *evaluator.FloatValue:
-		return v.Value
+		return v.Value, nil
 	case *evaluator.StringValue:
-		return v.Value
+		return v.Value, nil
 	case *evaluator.ListValue:
+		if err := walk.Enter(v); err != nil {
+			return nil, err
+		}
+		defer walk.Leave(v)
 		items := make([]interface{}, len(v.Elements))
 		for i, item := range v.Elements {
-			items[i] = valueToJson(item)
+			converted, err := valueToJson(item, walk)
+			if err != nil {
+				return nil, err
+			}
+			items[i] = converted
 		}
-		return items
+		return items, nil
 	case *evaluator.MapValue:
-		result := make(map[string]interface{})
-		for k, val := range v.Pairs {
-			result[k] = valueToJson(val)
+		if err := walk.Enter(v); err != nil {
+			return nil, err
 		}
-		return result
+		defer walk.Leave(v)
+		result := make(map[string]interface{}, len(v.Pairs))
+		for k, item := range v.Pairs {
+			converted, err := valueToJson(item, walk)
+			if err != nil {
+				return nil, err
+			}
+			result[k] = converted
+		}
+		return result, nil
 	default:
-		return v.String()
+		return v.String(), nil
 	}
 }
 

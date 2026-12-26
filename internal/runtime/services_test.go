@@ -173,7 +173,8 @@ func TestValueConversion(t *testing.T) {
 		}
 
 		for _, tt := range tests {
-			result := valueToAny(tt.value)
+			result, err := valueToAny(tt.value, &evaluator.Walk{})
+			require.NoError(t, err)
 			assert.Equal(t, tt.expected, result)
 		}
 	})
@@ -187,7 +188,8 @@ func TestValueConversion(t *testing.T) {
 			},
 		}
 
-		result := valueToAny(list)
+		result, err := valueToAny(list, &evaluator.Walk{})
+		require.NoError(t, err)
 		expected := []any{int64(1), int64(2), int64(3)}
 		assert.Equal(t, expected, result)
 	})
@@ -197,7 +199,8 @@ func TestValueConversion(t *testing.T) {
 		m.Set("name", &evaluator.StringValue{Value: "test"})
 		m.Set("value", &evaluator.IntValue{Value: 42})
 
-		result := valueToAny(m)
+		result, err := valueToAny(m, &evaluator.Walk{})
+		require.NoError(t, err)
 		expected := map[string]any{
 			"name":  "test",
 			"value": int64(42),

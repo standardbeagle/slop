@@ -133,7 +133,7 @@ func TestMapToSchema(t *testing.T) {
 		},
 	}
 
-	schema, err := mapToSchema(input)
+	schema, err := mapToSchema(input, &evaluator.Walk{})
 	if err != nil {
 		t.Fatalf("mapToSchema() error = %v", err)
 	}
@@ -179,7 +179,7 @@ func TestNestedSchema(t *testing.T) {
 		},
 	}
 
-	schema, err := mapToSchema(outer)
+	schema, err := mapToSchema(outer, &evaluator.Walk{})
 	if err != nil {
 		t.Fatalf("mapToSchema() error = %v", err)
 	}
@@ -202,7 +202,7 @@ func TestListSchema(t *testing.T) {
 		},
 	}
 
-	schema, err := propertyToSchema(input)
+	schema, err := propertyToSchema(input, &evaluator.Walk{})
 	if err != nil {
 		t.Fatalf("propertyToSchema() error = %v", err)
 	}

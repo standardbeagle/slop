@@ -145,7 +145,14 @@ func (r *Runtime) RegisterExternalService(name string, service Service) {
 //   - map[string]any for MapValue
 //   - nil for NullValue
 //   - error for ErrorValue
+//
+// A list or map that contains itself, or is nested more than 10000 levels deep,
+// has no native form: "[...]" or "{...}" stands in its place, as when printed.
 func ValueToGo(v Value) any {
+	return valueToGo(v, &evaluator.Walk{})
+}
+
+func valueToGo(v Value, walk *evaluator.Walk) any {
 	if v == nil {
 		return nil
 	}
@@ -162,15 +169,23 @@ func ValueToGo(v Value) any {
 	case *evaluator.NoneValue:
 		return nil
 	case *evaluator.ListValue:
+		if walk.Enter(val) != nil {
+			return "[...]"
+		}
+		defer walk.Leave(val)
 		result := make([]any, len(val.Elements))
 		for i, elem := range val.Elements {
-			result[i] = ValueToGo(elem)
+			result[i] = valueToGo(elem, walk)
 		}
 		return result
 	case *evaluator.MapValue:
+		if walk.Enter(val) != nil {
+			return "{...}"
+		}
+		defer walk.Leave(val)
 		result := make(map[string]any)
 		for k, elem := range val.Pairs {
-			result[k] = ValueToGo(elem)
+			result[k] = valueToGo(elem, walk)
 		}
 		return result
 	case *evaluator.SlopError:
