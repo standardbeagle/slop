@@ -442,8 +442,10 @@ func walkNodeSwitch(v Visitor, node Node) error {
 		if err := Walk(v, n.KeyVar); err != nil {
 			return err
 		}
-		if err := Walk(v, n.ValueVar); err != nil {
-			return err
+		if n.ValueVar != nil {
+			if err := Walk(v, n.ValueVar); err != nil {
+				return err
+			}
 		}
 		if err := Walk(v, n.Iterable); err != nil {
 			return err

@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- List and map comprehensions, as the specification describes them: `[x * 2 for x in items if x > 0]` and `{k: v for k, v in pairs}`. With one variable a map can be made from any list: `{u.id: u for u in users}`. Their rounds count against the script's limits.
+- Lists, maps, sets, comprehensions, indexes and expressions in parentheses can be written over several lines, with comments between them and a comma after the last item. Only the arguments of a call could, and not with the closing parenthesis on an indented line. The arms of a `match` inside brackets keep their indentation.
+
+### Fixed
+
+- `for` and `list` go through a text by its characters. With a letter outside ASCII in it they gave empty values between the characters.
+
 ## [0.4.1] - 2026-12-26
 
 ### Fixed

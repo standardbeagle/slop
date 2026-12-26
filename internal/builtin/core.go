@@ -135,9 +135,9 @@ func builtinList(args []evaluator.Value, _ map[string]evaluator.Value) (evaluato
 		}
 		return &evaluator.ListValue{Elements: items}, nil
 	case *evaluator.StringValue:
-		items := make([]evaluator.Value, len(v.Value))
-		for i, ch := range v.Value {
-			items[i] = &evaluator.StringValue{Value: string(ch)}
+		items := make([]evaluator.Value, 0, len(v.Value))
+		for _, ch := range v.Value {
+			items = append(items, &evaluator.StringValue{Value: string(ch)})
 		}
 		return &evaluator.ListValue{Elements: items}, nil
 	case *evaluator.MapValue:

@@ -143,6 +143,14 @@ func TestMathFunctions(t *testing.T) {
 	}
 }
 
+func TestListOfATextHoldsItsCharacters(t *testing.T) {
+	fn, ok := NewRegistry().Get("list")
+	require.True(t, ok)
+	result, err := fn([]evaluator.Value{&evaluator.StringValue{Value: "aé√b"}}, nil)
+	require.NoError(t, err)
+	assert.Equal(t, `[a, é, √, b]`, result.String())
+}
+
 func TestStringFunctions(t *testing.T) {
 	r := NewRegistry()
 

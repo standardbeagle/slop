@@ -135,14 +135,7 @@ func (a *Analyzer) walkNode(node ast.Node, loopDepth int) {
 		a.walkNode(n.Body, loopDepth)
 
 	case *ast.ForStatement:
-		// Track loop bounds
-		limit := extractLimit(n)
-		if loopDepth == 0 {
-			a.bounds.MaxIterations += limit
-		} else {
-			// Nested loop multiplies
-			a.bounds.MaxIterations *= limit
-		}
+		a.addLoop(extractLimit(n), loopDepth)
 		a.walkNode(n.Body, loopDepth+1)
 
 	case *ast.IfStatement:
@@ -170,7 +163,16 @@ func (a *Analyzer) walkNode(node ast.Node, loopDepth int) {
 	}
 }
 
-// walkExpr walks an expression looking for service calls.
+// addLoop counts the rounds of a loop; a nested one multiplies.
+func (a *Analyzer) addLoop(limit int64, loopDepth int) {
+	if loopDepth == 0 {
+		a.bounds.MaxIterations += limit
+	} else {
+		a.bounds.MaxIterations *= limit
+	}
+}
+
+// walkExpr walks an expression looking for service calls and comprehensions.
 func (a *Analyzer) walkExpr(expr ast.Expression, loopDepth int) {
 	if expr == nil {
 		return
@@ -233,6 +235,19 @@ func (a *Analyzer) walkExpr(expr ast.Expression, loopDepth int) {
 
 	case *ast.LambdaExpression:
 		a.walkExpr(e.Body, loopDepth)
+
+	case *ast.ListComprehension:
+		a.walkExpr(e.Iterable, loopDepth)
+		a.addLoop(iterableLimit(e.Iterable), loopDepth)
+		a.walkExpr(e.Filter, loopDepth+1)
+		a.walkExpr(e.Element, loopDepth+1)
+
+	case *ast.MapComprehension:
+		a.walkExpr(e.Iterable, loopDepth)
+		a.addLoop(iterableLimit(e.Iterable), loopDepth)
+		a.walkExpr(e.Filter, loopDepth+1)
+		a.walkExpr(e.Key, loopDepth+1)
+		a.walkExpr(e.Value, loopDepth+1)
 	}
 }
 
@@ -338,6 +353,17 @@ func findCallsInExpr(expr ast.Expression, calls *[]string) {
 
 	case *ast.LambdaExpression:
 		findCallsInExpr(e.Body, calls)
+
+	case *ast.ListComprehension:
+		findCallsInExpr(e.Iterable, calls)
+		findCallsInExpr(e.Filter, calls)
+		findCallsInExpr(e.Element, calls)
+
+	case *ast.MapComprehension:
+		findCallsInExpr(e.Iterable, calls)
+		findCallsInExpr(e.Filter, calls)
+		findCallsInExpr(e.Key, calls)
+		findCallsInExpr(e.Value, calls)
 	}
 }
 
@@ -416,34 +442,8 @@ func formatCycle(cycle []string) string {
 
 // extractLimit extracts the limit from a for statement.
 func extractLimit(forStmt *ast.ForStatement) int64 {
-	// Check for RangeExpression (range(10) or range(0, 10))
-	if rangeExpr, ok := forStmt.Iterable.(*ast.RangeExpression); ok {
-		// For range(end), End contains the limit
-		// For range(start, end), we need End - Start
-		if rangeExpr.Start == nil {
-			// range(end) - just use End
-			if intLit, ok := rangeExpr.End.(*ast.IntegerLiteral); ok {
-				return intLit.Value
-			}
-		} else {
-			// range(start, end) - compute end - start
-			startLit, startOk := rangeExpr.Start.(*ast.IntegerLiteral)
-			endLit, endOk := rangeExpr.End.(*ast.IntegerLiteral)
-			if startOk && endOk {
-				return endLit.Value - startLit.Value
-			}
-		}
-	}
-
-	// Check for CallExpression (backwards compatibility)
-	if call, ok := forStmt.Iterable.(*ast.CallExpression); ok {
-		if ident, ok := call.Function.(*ast.Identifier); ok {
-			if ident.Value == "range" && len(call.Arguments) >= 1 {
-				if intLit, ok := call.Arguments[0].(*ast.IntegerLiteral); ok {
-					return intLit.Value
-				}
-			}
-		}
+	if limit, ok := knownLimit(forStmt.Iterable); ok {
+		return limit
 	}
 
 	// Check for limit modifier
@@ -455,6 +455,51 @@ func extractLimit(forStmt *ast.ForStatement) int64 {
 		}
 	}
 
-	// Default bound (unknown, use large but finite default)
-	return 1000
+	return defaultLimit
+}
+
+// defaultLimit is the bound of a loop whose length is unknown: large but finite.
+const defaultLimit = 1000
+
+// iterableLimit returns the number of rounds over an iterable.
+func iterableLimit(iterable ast.Expression) int64 {
+	if limit, ok := knownLimit(iterable); ok {
+		return limit
+	}
+	return defaultLimit
+}
+
+// knownLimit returns the length of a range with literal ends.
+func knownLimit(iterable ast.Expression) (int64, bool) {
+	// Check for RangeExpression (range(10) or range(0, 10))
+	if rangeExpr, ok := iterable.(*ast.RangeExpression); ok {
+		// For range(end), End contains the limit
+		// For range(start, end), we need End - Start
+		if rangeExpr.Start == nil {
+			// range(end) - just use End
+			if intLit, ok := rangeExpr.End.(*ast.IntegerLiteral); ok {
+				return intLit.Value, true
+			}
+		} else {
+			// range(start, end) - compute end - start
+			startLit, startOk := rangeExpr.Start.(*ast.IntegerLiteral)
+			endLit, endOk := rangeExpr.End.(*ast.IntegerLiteral)
+			if startOk && endOk {
+				return endLit.Value - startLit.Value, true
+			}
+		}
+	}
+
+	// Check for CallExpression (backwards compatibility)
+	if call, ok := iterable.(*ast.CallExpression); ok {
+		if ident, ok := call.Function.(*ast.Identifier); ok {
+			if ident.Value == "range" && len(call.Arguments) >= 1 {
+				if intLit, ok := call.Arguments[0].(*ast.IntegerLiteral); ok {
+					return intLit.Value, true
+				}
+			}
+		}
+	}
+
+	return 0, false
 }

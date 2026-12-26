@@ -19,6 +19,17 @@ func TestAnalyzeNoRecursion(t *testing.T) {
 		errorMsg string
 	}{
 		{
+			name: "function that calls itself in a comprehension",
+			code: `
+def f(n):
+    return [f(x) for x in range(n)]
+
+f(3)
+`,
+			hasError: true,
+			errorMsg: "recurs",
+		},
+		{
 			name: "simple function no recursion",
 			code: `
 def add(a, b):
@@ -125,6 +136,17 @@ for i in range(10):
 			maxIterations: 10,
 			maxLLMCalls:   0,
 			maxAPICalls:   0,
+		},
+		{
+			name:          "list comprehension",
+			code:          `[x for x in range(10)]`,
+			maxIterations: 10,
+		},
+		{
+			name:          "nested comprehensions with a service call",
+			code:          `[[api.get(x, y) for y in range(5)] for x in range(10)]`,
+			maxIterations: 50,
+			maxAPICalls:   1,
 		},
 		{
 			name: "loop with limit modifier",
