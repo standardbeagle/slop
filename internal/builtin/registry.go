@@ -3,6 +3,7 @@ package builtin
 
 import (
 	"fmt"
+	"math/rand"
 	"strings"
 
 	"github.com/standardbeagle/slop/internal/evaluator"
@@ -15,12 +16,14 @@ type BuiltinFunc func(args []evaluator.Value, kwargs map[string]evaluator.Value)
 type Registry struct {
 	functions          map[string]BuiltinFunc
 	pipelineFuncCaller PipelineFuncCaller
+	rng                *rand.Rand
 }
 
 // NewRegistry creates a new registry with all built-in functions registered.
 func NewRegistry() *Registry {
 	r := &Registry{
 		functions: make(map[string]BuiltinFunc),
+		rng:       newRand(),
 	}
 
 	// Register all built-in functions
