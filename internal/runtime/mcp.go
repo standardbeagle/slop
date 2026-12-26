@@ -407,21 +407,29 @@ func (s *MCPService) CallWithContext(ctx context.Context, method string, args []
 
 	// Add kwargs directly
 	for k, v := range kwargs {
-		arguments[k] = valueToAny(v)
+		converted, err := valueToAny(v, &evaluator.Walk{})
+		if err != nil {
+			return nil, fmt.Errorf("argument %s of %s.%s: %w", k, s.name, method, err)
+		}
+		arguments[k] = converted
 	}
 
 	// Add positional args as "arg0", "arg1", etc. if they exist
 	// (Some MCP tools accept positional args this way)
 	for i, arg := range args {
 		key := fmt.Sprintf("arg%d", i)
-		arguments[key] = valueToAny(arg)
+		converted, err := valueToAny(arg, &evaluator.Walk{})
+		if err != nil {
+			return nil, fmt.Errorf("argument %d of %s.%s: %w", i+1, s.name, method, err)
+		}
+		arguments[key] = converted
 	}
 
 	// If there's a single positional arg and no kwargs, some tools expect it
 	// as the direct argument value. We'll also add it without prefix.
 	if len(args) == 1 && len(kwargs) == 0 {
 		// For simple tools that take a single unnamed argument
-		arguments["input"] = valueToAny(args[0])
+		arguments["input"] = arguments["arg0"]
 	}
 
 	params := &mcp.CallToolParams{
@@ -488,32 +496,48 @@ func (s *MCPService) Close() error {
 }
 
 // valueToAny converts a SLOP Value to a Go any type for MCP.
-func valueToAny(v evaluator.Value) any {
+func valueToAny(v evaluator.Value, walk *evaluator.Walk) (any, error) {
 	switch val := v.(type) {
 	case *evaluator.NoneValue:
-		return nil
+		return nil, nil
 	case *evaluator.BoolValue:
-		return val.Value
+		return val.Value, nil
 	case *evaluator.IntValue:
-		return val.Value
+		return val.Value, nil
 	case *evaluator.FloatValue:
-		return val.Value
+		return val.Value, nil
 	case *evaluator.StringValue:
-		return val.Value
+		return val.Value, nil
 	case *evaluator.ListValue:
+		if err := walk.Enter(val); err != nil {
+			return nil, err
+		}
+		defer walk.Leave(val)
 		items := make([]any, len(val.Elements))
 		for i, elem := range val.Elements {
-			items[i] = valueToAny(elem)
+			converted, err := valueToAny(elem, walk)
+			if err != nil {
+				return nil, err
+			}
+			items[i] = converted
 		}
-		return items
+		return items, nil
 	case *evaluator.MapValue:
-		m := make(map[string]any)
-		for k, v := range val.Pairs {
-			m[k] = valueToAny(v)
+		if err := walk.Enter(val); err != nil {
+			return nil, err
 		}
-		return m
+		defer walk.Leave(val)
+		m := make(map[string]any, len(val.Pairs))
+		for k, elem := range val.Pairs {
+			converted, err := valueToAny(elem, walk)
+			if err != nil {
+				return nil, err
+			}
+			m[k] = converted
+		}
+		return m, nil
 	default:
-		return v.String()
+		return v.String(), nil
 	}
 }
 

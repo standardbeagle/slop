@@ -73,11 +73,7 @@ type ListValue struct {
 
 func (l *ListValue) Type() string { return "list" }
 func (l *ListValue) String() string {
-	elements := make([]string, len(l.Elements))
-	for i, e := range l.Elements {
-		elements[i] = e.String()
-	}
-	return "[" + strings.Join(elements, ", ") + "]"
+	return valueString(l)
 }
 func (l *ListValue) IsTruthy() bool { return len(l.Elements) > 0 }
 
@@ -140,12 +136,7 @@ func (m *MapValue) Delete(key string) {
 
 func (m *MapValue) Type() string { return "map" }
 func (m *MapValue) String() string {
-	pairs := make([]string, 0, len(m.Pairs))
-	for _, k := range m.Keys() {
-		v := m.Pairs[k]
-		pairs = append(pairs, fmt.Sprintf("%s: %s", k, v.String()))
-	}
-	return "{" + strings.Join(pairs, ", ") + "}"
+	return valueString(m)
 }
 func (m *MapValue) IsTruthy() bool { return len(m.Pairs) > 0 }
 
@@ -449,101 +440,79 @@ func Compare(a, b Value) (int, error) {
 	return 0, fmt.Errorf("cannot compare %s and %s", a.Type(), b.Type())
 }
 
-// collectionPair is the key type for the cycle-guard visited set used by
-// equalWithGuard. Both fields are pointer-identity keys for ListValue, MapValue,
-// or SetValue; the pair is ordered (a, b) so (x, y) and (y, x) are distinct
-// entries — we only need to detect revisiting the same directed pair.
-type collectionPair struct{ a, b interface{} }
+// collectionPair is a pair of lists, maps or sets that Equal compares, by
+// identity.
+type collectionPair struct{ a, b Value }
 
-// Equal checks if two values are structurally equal.
+// Equal checks if two values are structurally equal; lists, maps and sets are
+// compared by their contents.
 //
-// For collection types (list, map, set) this performs deep structural equality.
-// list.append() mutates in place, so a script can build self-referential
-// collections (e.g. x=[]; x.append(x)). Without a cycle guard Equal() would
-// recurse infinitely and exhaust the Go stack. We use a co-inductive
-// pairwise visited-set: when a (ptrA, ptrB) pair is seen a second time we
-// treat it as equal and return true, which terminates any cycle. This mirrors
-// the visitedCollections pattern in serialize.go.
+// A script can build a collection that contains itself, or one nested deeper
+// than the Go stack is, so the comparison works through a list of pairs instead
+// of calling itself. A pair met again is taken as equal: if it is not, its first
+// comparison finds that out.
 func Equal(a, b Value) bool {
-	return equalWithGuard(a, b, make(map[collectionPair]bool))
+	seen := make(map[collectionPair]bool)
+	todo := []collectionPair{{a, b}}
+	for len(todo) > 0 {
+		pair := todo[len(todo)-1]
+		todo = todo[:len(todo)-1]
+		switch a := pair.a.(type) {
+		case *ListValue:
+			b, ok := pair.b.(*ListValue)
+			if !ok || len(a.Elements) != len(b.Elements) {
+				return false
+			}
+			if seen[pair] {
+				continue
+			}
+			seen[pair] = true
+			for i := range a.Elements {
+				todo = append(todo, collectionPair{a.Elements[i], b.Elements[i]})
+			}
+		case *MapValue:
+			b, ok := pair.b.(*MapValue)
+			if !ok || len(a.Pairs) != len(b.Pairs) {
+				return false
+			}
+			if seen[pair] {
+				continue
+			}
+			seen[pair] = true
+			for k, av := range a.Pairs {
+				bv, ok := b.Pairs[k]
+				if !ok {
+					return false
+				}
+				todo = append(todo, collectionPair{av, bv})
+			}
+		case *SetValue:
+			// The keys are the members' text forms.
+			b, ok := pair.b.(*SetValue)
+			if !ok || len(a.Elements) != len(b.Elements) {
+				return false
+			}
+			if seen[pair] {
+				continue
+			}
+			seen[pair] = true
+			for k, av := range a.Elements {
+				bv, ok := b.Elements[k]
+				if !ok {
+					return false
+				}
+				todo = append(todo, collectionPair{av, bv})
+			}
+		default:
+			if !scalarEqual(pair.a, pair.b) {
+				return false
+			}
+		}
+	}
+	return true
 }
 
-func equalWithGuard(a, b Value, visited map[collectionPair]bool) bool {
-	// ListValue: same length and element-wise Equal (recursive)
-	if al, ok := a.(*ListValue); ok {
-		if bl, ok := b.(*ListValue); ok {
-			key := collectionPair{al, bl}
-			if visited[key] {
-				return true // co-inductive: assume equal on revisit to break cycle
-			}
-			visited[key] = true
-			defer delete(visited, key)
-			if len(al.Elements) != len(bl.Elements) {
-				return false
-			}
-			for i := range al.Elements {
-				if !equalWithGuard(al.Elements[i], bl.Elements[i], visited) {
-					return false
-				}
-			}
-			return true
-		}
-		return false
-	}
-
-	// MapValue: same key set and value-wise Equal (recursive)
-	if am, ok := a.(*MapValue); ok {
-		if bm, ok := b.(*MapValue); ok {
-			key := collectionPair{am, bm}
-			if visited[key] {
-				return true
-			}
-			visited[key] = true
-			defer delete(visited, key)
-			if len(am.Pairs) != len(bm.Pairs) {
-				return false
-			}
-			for k, av := range am.Pairs {
-				bv, exists := bm.Pairs[k]
-				if !exists || !equalWithGuard(av, bv, visited) {
-					return false
-				}
-			}
-			return true
-		}
-		return false
-	}
-
-	// SetValue: same number of members and each member of a is present in b.
-	// SetValue uses string representation as the key, so two sets are equal iff
-	// their string-keyed element maps have the same key sets and corresponding
-	// values are deeply equal.
-	// Note: SetValue.String() iterates Elements and would also infinite-loop on a
-	// self-containing set. In practice sets hold only immutable scalars (the
-	// interpreter enforces this at add/update time), so the risk is low, but the
-	// guard here protects equalWithGuard regardless.
-	if as, ok := a.(*SetValue); ok {
-		if bs, ok := b.(*SetValue); ok {
-			key := collectionPair{as, bs}
-			if visited[key] {
-				return true
-			}
-			visited[key] = true
-			defer delete(visited, key)
-			if len(as.Elements) != len(bs.Elements) {
-				return false
-			}
-			for k, av := range as.Elements {
-				bv, exists := bs.Elements[k]
-				if !exists || !equalWithGuard(av, bv, visited) {
-					return false
-				}
-			}
-			return true
-		}
-		return false
-	}
-
+func scalarEqual(a, b Value) bool {
 	cmp, err := Compare(a, b)
 	if err != nil {
 		// For non-comparable types (functions, builtins, services) fall back to

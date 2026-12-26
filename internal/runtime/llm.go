@@ -183,7 +183,7 @@ func getFloatKwarg(kwargs map[string]evaluator.Value, name string) (float64, err
 func valueToSchema(val evaluator.Value) (*Schema, error) {
 	switch v := val.(type) {
 	case *evaluator.MapValue:
-		return mapToSchema(v)
+		return mapToSchema(v, &evaluator.Walk{})
 	case *evaluator.StringValue:
 		// Simple type like "string", "int", "float", "bool"
 		return &Schema{Type: normalizeType(v.Value)}, nil
@@ -192,7 +192,12 @@ func valueToSchema(val evaluator.Value) (*Schema, error) {
 	}
 }
 
-func mapToSchema(m *evaluator.MapValue) (*Schema, error) {
+func mapToSchema(m *evaluator.MapValue, walk *evaluator.Walk) (*Schema, error) {
+	if err := walk.Enter(m); err != nil {
+		return nil, err
+	}
+	defer walk.Leave(m)
+
 	schema := &Schema{
 		Type:       "object",
 		Properties: make(map[string]*Schema),
@@ -200,7 +205,7 @@ func mapToSchema(m *evaluator.MapValue) (*Schema, error) {
 	}
 
 	for key, val := range m.Pairs {
-		propSchema, err := propertyToSchema(val)
+		propSchema, err := propertyToSchema(val, walk)
 		if err != nil {
 			return nil, fmt.Errorf("invalid schema for property %s: %w", key, err)
 		}
@@ -215,16 +220,20 @@ func mapToSchema(m *evaluator.MapValue) (*Schema, error) {
 	return schema, nil
 }
 
-func propertyToSchema(val evaluator.Value) (*Schema, error) {
+func propertyToSchema(val evaluator.Value, walk *evaluator.Walk) (*Schema, error) {
 	switch v := val.(type) {
 	case *evaluator.StringValue:
 		return parseTypeString(v.Value)
 	case *evaluator.MapValue:
-		return mapToSchema(v)
+		return mapToSchema(v, walk)
 	case *evaluator.ListValue:
 		// list(type) - extract inner type
 		if len(v.Elements) == 1 {
-			itemSchema, err := propertyToSchema(v.Elements[0])
+			if err := walk.Enter(v); err != nil {
+				return nil, err
+			}
+			defer walk.Leave(v)
+			itemSchema, err := propertyToSchema(v.Elements[0], walk)
 			if err != nil {
 				return nil, err
 			}

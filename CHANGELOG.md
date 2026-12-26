@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `json_parse` and the `json` pattern of `match` keep whole numbers exact up to the size of an int; from 2^53 on they were rounded.
 - Each runtime has a random generator of its own. All scripts of a process shared one without a lock, so `random_seed` in one changed the others, and two at once raced.
 - `store_set` and the other `store_` functions are safe for scripts that run side by side; two writing at once could end the process.
+- Printing and converting values is bounded: what is nested more than 10000 levels deep, or inside of itself, shows as `[...]` or `{...}`, and `json_stringify`, `flatten` and calls to MCP tools refuse it with an error.
 
 ## [0.2.0] - 2026-01-15
 

@@ -1026,3 +1026,55 @@ store_delete("side-by-side")
 	}
 	wg.Wait()
 }
+
+// Printing, comparing and converting a value must end, whatever its shape.
+func TestPrintingAndConvertingIsBounded(t *testing.T) {
+	cyclic := func(n int64) Value {
+		m := NewMapValue()
+		m.Set("n", NewIntValue(n))
+		m.Set("list", NewListValue([]Value{m}))
+		return m
+	}
+	deep := func() Value {
+		var v Value = NewListValue(nil)
+		for range 20000 {
+			v = NewListValue([]Value{v})
+		}
+		return v
+	}
+	run := func(code string, a, b Value) (Value, error) {
+		rt := NewRuntime()
+		rt.Context().Globals.Set("a", a)
+		rt.Context().Globals.Set("b", b)
+		return rt.Execute(code)
+	}
+	for name, tt := range map[string]struct {
+		code          string
+		a, b          Value
+		want, wantErr string
+	}{
+		"print":            {"str(a)", cyclic(1), nil, "{n: 1, list: [{...}]}", ""},
+		"same value twice": {"str([a, a])", NewListValue([]Value{NewIntValue(1)}), nil, "[[1], [1]]", ""},
+		"equal":            {"a == b", cyclic(1), cyclic(1), "true", ""},
+		"not equal":        {"a == b", cyclic(1), cyclic(2), "false", ""},
+		"equal, deep":      {"a == b", deep(), deep(), "true", ""},
+		"JSON":             {"json_stringify(a)", cyclic(1), nil, "", "map contains itself"},
+		"JSON, deep":       {"json_stringify(a)", deep(), nil, "", "nested more than 10000 levels"},
+		"flatten, deep":    {"flatten(a, 1000000000)", deep(), nil, "", "nested more than 10000 levels"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if tt.b == nil {
+				tt.b = NewNullValue()
+			}
+			result, err := run(tt.code, tt.a, tt.b)
+			if tt.wantErr != "" {
+				require.ErrorContains(t, err, tt.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, result.String())
+		})
+	}
+	assert.Equal(t, map[string]any{"n": int64(1), "list": []any{"{...}"}}, ValueToGo(cyclic(1)))
+	assert.Contains(t, deep().String(), "[...]")
+}

@@ -340,7 +340,7 @@ func builtinFlatten(args []evaluator.Value, _ map[string]evaluator.Value) (evalu
 	if err := requireRangeArgs("flatten", args, 1, 2); err != nil {
 		return nil, err
 	}
-	list, err := requireList("flatten", args[0])
+	_, err := requireList("flatten", args[0])
 	if err != nil {
 		return nil, err
 	}
@@ -353,24 +353,37 @@ func builtinFlatten(args []evaluator.Value, _ map[string]evaluator.Value) (evalu
 		}
 	}
 
-	result := flattenList(list, depth)
+	// The list itself is what could come up again inside of it.
+	result, err := flattenList(args[0].(*evaluator.ListValue), depth, &evaluator.Walk{})
+	if err != nil {
+		return nil, fmt.Errorf("flatten() error: %s", err)
+	}
 	return &evaluator.ListValue{Elements: result}, nil
 }
 
-func flattenList(items []evaluator.Value, depth int64) []evaluator.Value {
+func flattenList(list *evaluator.ListValue, depth int64, walk *evaluator.Walk) ([]evaluator.Value, error) {
 	if depth == 0 {
-		return items
+		return list.Elements, nil
 	}
+	if err := walk.Enter(list); err != nil {
+		return nil, err
+	}
+	defer walk.Leave(list)
 
 	result := make([]evaluator.Value, 0)
-	for _, item := range items {
-		if lv, ok := item.(*evaluator.ListValue); ok {
-			result = append(result, flattenList(lv.Elements, depth-1)...)
-		} else {
+	for _, item := range list.Elements {
+		lv, ok := item.(*evaluator.ListValue)
+		if !ok {
 			result = append(result, item)
+			continue
 		}
+		inner, err := flattenList(lv, depth-1, walk)
+		if err != nil {
+			return nil, err
+		}
+		result = append(result, inner...)
 	}
-	return result
+	return result, nil
 }
 
 // Map functions
