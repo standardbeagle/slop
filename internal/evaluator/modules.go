@@ -240,6 +240,8 @@ func (r *ModuleResolver) BuildScopes(e *Evaluator) error {
 		// identifier lookups inside the module body use the module scope.
 		moduleCtx := NewContext()
 		moduleCtx.Scope = scope
+		// The limits are those of the whole script, module bodies included.
+		moduleCtx.Limits = e.ctx.Limits
 
 		var evalErr error
 		e.withContext(moduleCtx, func() {

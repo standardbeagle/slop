@@ -138,6 +138,9 @@ type Context struct {
 	// Execution limits
 	Limits *ExecutionLimits
 
+	// Current nesting of Eval, see enterEval
+	evalDepth int
+
 	// Transaction log for rollback
 	TxLog *TransactionLog
 
@@ -166,6 +169,11 @@ type Context struct {
 // of the host. This default keeps the guard always-on while staying well below
 // the depth at which the goroutine stack overflows.
 const DefaultMaxCallDepth = 5000
+
+// maxEvalDepth bounds nested evaluation. The call depth alone does not bound the
+// Go stack: each call uses as much of it as its body nests expressions. 200000
+// levels leave 40 per call at the default call depth.
+const maxEvalDepth = 200_000
 
 // ExecutionLimits defines limits on script execution.
 type ExecutionLimits struct {
@@ -571,13 +579,15 @@ func (c *Context) GetPauseMessage() string {
 	return c.pauseMessage
 }
 
-// IncrementIterations increments the iteration counter and checks limits.
+// IncrementIterations counts one round of a loop, a comprehension or a builtin
+// that calls back into the script (map, filter, ...), and checks the iteration
+// and the wall-clock limit.
 func (c *Context) IncrementIterations() error {
 	c.Limits.IterationCount++
 	if c.Limits.MaxIterations > 0 && c.Limits.IterationCount > c.Limits.MaxIterations {
 		return fmt.Errorf("iteration limit exceeded (%d)", c.Limits.MaxIterations)
 	}
-	return nil
+	return c.CheckDuration()
 }
 
 // IncrementLLMCalls increments the LLM call counter and checks limits.
@@ -605,7 +615,13 @@ func (c *Context) IncrementAPICalls() error {
 // against stack-exhaustion DoS regardless of caller configuration. The counter
 // is decremented before returning the error so a recovered/caught overflow does
 // not leave the depth permanently inflated.
+//
+// It also checks the wall-clock limit: a function that calls itself twice needs
+// no loop to run for longer than anyone can wait, however small the depth cap.
 func (c *Context) EnterCall() error {
+	if err := c.CheckDuration(); err != nil {
+		return err
+	}
 	max := c.Limits.MaxCallDepth
 	if max <= 0 {
 		max = DefaultMaxCallDepth
@@ -616,6 +632,21 @@ func (c *Context) EnterCall() error {
 		return fmt.Errorf("call depth limit exceeded (%d): possible infinite recursion", max)
 	}
 	return nil
+}
+
+// enterEval records entry into the evaluation of one syntax node and refuses
+// nesting beyond maxEvalDepth. It must be paired with exitEval.
+func (c *Context) enterEval() error {
+	if c.evalDepth >= maxEvalDepth {
+		return fmt.Errorf("evaluation depth limit exceeded (%d): expressions nested too deeply in recursive calls", maxEvalDepth)
+	}
+	c.evalDepth++
+	return nil
+}
+
+// exitEval is the inverse of enterEval.
+func (c *Context) exitEval() {
+	c.evalDepth--
 }
 
 // ExitCall records return from a user function or lambda body. It is the inverse

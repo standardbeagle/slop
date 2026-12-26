@@ -794,6 +794,45 @@ count
 		assert.Contains(t, err.Error(), "duration limit")
 	})
 
+	t.Run("duration limit ends recursion that branches without end", func(t *testing.T) {
+		// The depth cap alone leaves 2^depth calls; catching errors must not
+		// keep the script going either.
+		for name, script := range map[string]string{
+			"plain": `
+def f(n):
+    if n == 0:
+        return 0
+    return f(n - 1) + f(n - 1)
+f(100)
+`,
+			"catching": `
+def f(n):
+    try:
+        f(n + 1)
+        f(n + 1)
+    catch err:
+        f(n + 1)
+f(0)
+f(0)
+`,
+		} {
+			t.Run(name, func(t *testing.T) {
+				done := make(chan error, 1)
+				go func() {
+					_, err := NewRuntimeWithConfig(Config{MaxDuration: 1}).Execute(script)
+					done <- err
+				}()
+				select {
+				case err := <-done:
+					require.Error(t, err)
+					assert.Contains(t, err.Error(), "duration limit")
+				case <-time.After(20 * time.Second):
+					t.Fatal("the script runs on past its time limit")
+				}
+			})
+		}
+	})
+
 	t.Run("duration limit trips a service call", func(t *testing.T) {
 		rt := NewRuntimeWithConfig(Config{MaxDuration: 1})
 		svc := &countingService{}

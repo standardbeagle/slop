@@ -1,6 +1,7 @@
 package evaluator
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/standardbeagle/slop/internal/lexer"
@@ -60,6 +61,38 @@ recurse(0)`
 	_, err := evalWithLimits(t, input, &ExecutionLimits{})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "call depth limit exceeded")
+}
+
+// TestRecursionThroughNestedExpressions proves that the stack is bounded even
+// when each call nests its expressions deeply: the call depth cap alone allows
+// it to grow by the nesting times 5000. Without the guard the test binary ends
+// with "stack overflow", which nothing can recover from.
+func TestRecursionThroughNestedExpressions(t *testing.T) {
+	const nesting = 1500
+	input := "def f(n):\n    return " + strings.Repeat("[", nesting) + "f(n + 1)" + strings.Repeat("]", nesting) + "\nf(0)"
+
+	e := NewWithContext(NewContextWithLimits(&ExecutionLimits{}))
+	program := parser.New(lexer.New(input)).ParseProgram()
+	_, err := e.Eval(program)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "evaluation depth limit exceeded")
+	assert.Zero(t, e.Context().evalDepth, "the depth must be unwound")
+}
+
+// TestDeepRecursionIsNotCutShort proves that the default call depth stays
+// usable by a function whose call sits inside a few statements.
+func TestDeepRecursionIsNotCutShort(t *testing.T) {
+	input := `def count(n):
+    if n > 0:
+        for x in [1]:
+            if x == 1:
+                return 1 + (0 + (0 + (0 + count(n - 1))))
+    return 0
+count(4900)`
+
+	result, err := evalWithLimits(t, input, &ExecutionLimits{})
+	require.NoError(t, err)
+	assert.Equal(t, int64(4900), result.(*IntValue).Value)
 }
 
 // TestBoundedRecursionStillWorks proves the guard does not break legitimate
