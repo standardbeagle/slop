@@ -52,8 +52,6 @@ identifier := [a-zA-Z_][a-zA-Z0-9_]*
 {a, b, c}       # set (if no colons)
 ```
 
-Inside `()`, `[]` and `{}` line breaks, indentation and comments have no meaning, so what stands in brackets can span lines. A comma may follow the last item. Only the arms of a `match` keep their indentation there; a comma after an arm ends the whole `match`.
-
 ### 1.6 Operators
 
 ```
