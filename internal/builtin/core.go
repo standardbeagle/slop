@@ -143,7 +143,7 @@ func builtinList(args []evaluator.Value, _ map[string]evaluator.Value) (evaluato
 	case *evaluator.MapValue:
 		// Return list of keys
 		items := make([]evaluator.Value, 0, len(v.Pairs))
-		for key := range v.Pairs {
+		for _, key := range v.Keys() {
 			items = append(items, &evaluator.StringValue{Value: key})
 		}
 		return &evaluator.ListValue{Elements: items}, nil
@@ -196,7 +196,7 @@ func builtinSet(args []evaluator.Value, _ map[string]evaluator.Value) (evaluator
 
 func builtinDict(args []evaluator.Value, _ map[string]evaluator.Value) (evaluator.Value, error) {
 	if len(args) == 0 {
-		return &evaluator.MapValue{Pairs: make(map[string]evaluator.Value)}, nil
+		return evaluator.NewMapValue(), nil
 	}
 
 	if err := requireArgs("dict", args, 1); err != nil {
@@ -205,24 +205,19 @@ func builtinDict(args []evaluator.Value, _ map[string]evaluator.Value) (evaluato
 
 	switch v := args[0].(type) {
 	case *evaluator.MapValue:
-		// Return a copy
-		pairs := make(map[string]evaluator.Value, len(v.Pairs))
-		for k, val := range v.Pairs {
-			pairs[k] = val
-		}
-		return &evaluator.MapValue{Pairs: pairs}, nil
+		return copyMap(v), nil
 	case *evaluator.ListValue:
 		// Expect list of [key, value] pairs
-		pairs := make(map[string]evaluator.Value)
+		result := evaluator.NewMapValue()
 		for _, item := range v.Elements {
 			pair, ok := item.(*evaluator.ListValue)
 			if !ok || len(pair.Elements) != 2 {
 				return nil, fmt.Errorf("dict() expects list of [key, value] pairs")
 			}
 			key := pair.Elements[0].String()
-			pairs[key] = pair.Elements[1]
+			result.Set(key, pair.Elements[1])
 		}
-		return &evaluator.MapValue{Pairs: pairs}, nil
+		return result, nil
 	default:
 		return nil, fmt.Errorf("dict() cannot convert %s to dict", v.Type())
 	}

@@ -867,3 +867,70 @@ func TestResumeFromCheckpointRestoresBuiltins(t *testing.T) {
 	require.NoError(t, err, "builtins must be available after resume")
 	assert.Empty(t, newCheckpointPath)
 }
+
+// Maps that builtins return are whole maps: they print, iterate and survive a
+// checkpoint like those a script writes itself.
+func TestMapsFromBuiltins(t *testing.T) {
+	for name, tt := range map[string]struct{ code, want string }{
+		"json_parse": {`json_parse("{\"b\": 1, \"a\": {\"c\": 2}}")`, "{a: {c: 2}, b: 1}"},
+		"merge":      {`merge({b: 1, a: 2}, {a: 3, c: 4})`, "{b: 1, a: 3, c: 4}"},
+		"dict":       {`dict([["b", 1], ["a", 2]])`, "{b: 1, a: 2}"},
+		"dict copy":  {`dict({b: 1, a: 2})`, "{b: 1, a: 2}"},
+		"copy":       {`copy({b: 1, a: 2})`, "{b: 1, a: 2}"},
+		"group":      {`group(["bb", "a", "cc"], s -> len(s))`, "{2: [bb, cc], 1: [a]}"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			result, err := NewRuntime().Execute("m = " + tt.code + "\nstr(m)")
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, result.String())
+
+			result, err = NewRuntime().Execute("m = " + tt.code + "\nseen = []\nfor k in m:\n    seen = append(seen, k)\nseen == keys(m) and len(seen) == len(m)")
+			require.NoError(t, err)
+			assert.Equal(t, "true", result.String(), "a for loop must see every key, in the order of keys()")
+		})
+	}
+}
+
+func TestParsedMapSurvivesACheckpoint(t *testing.T) {
+	src := "m = json_parse(\"{\\\"a\\\": 1}\")\npause(\"p\")\nstr(m)\n"
+	dir := t.TempDir()
+	rt := NewRuntime()
+	rt.SetCheckpointDir(dir)
+	_, path, err := rt.ExecuteWithCheckpoints(src)
+	require.NoError(t, err)
+	require.NotEmpty(t, path)
+
+	result, _, err := rt.ResumeFromCheckpoint(path)
+	require.NoError(t, err)
+	assert.Equal(t, "{a: 1}", result.String())
+}
+
+// Go code may fill Pairs and leave Order out.
+func TestMapWithoutOrderIsNotEmpty(t *testing.T) {
+	m := &evaluator.MapValue{Pairs: map[string]evaluator.Value{
+		"b": NewIntValue(1), "a": NewIntValue(2),
+	}}
+	assert.Equal(t, "{a: 2, b: 1}", m.String())
+	m.Set("0", NewIntValue(3))
+	assert.Equal(t, "{0: 3, a: 2, b: 1}", m.String())
+}
+
+func TestCountedSelectionInAPipe(t *testing.T) {
+	for code, want := range map[string]string{
+		"[1, 2, 3] | take(2)":   "[1, 2]",
+		"[1, 2, 3] | drop(2)":   "[3]",
+		"[1, 2, 3] | chunk(2)":  "[[1, 2], [3]]",
+		"[1, 2, 3] | window(2)": "[[1, 2], [2, 3]]",
+		"take(2, [1, 2, 3])":    "[1, 2]",
+		"window(2, [1, 2, 3])":  "[[1, 2], [2, 3]]",
+	} {
+		t.Run(code, func(t *testing.T) {
+			result, err := NewRuntime().Execute(code)
+			require.NoError(t, err)
+			assert.Equal(t, want, result.String())
+		})
+	}
+	_, err := NewRuntime().Execute("take([1], [2])")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "take() requires int argument, got list")
+}

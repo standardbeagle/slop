@@ -451,7 +451,7 @@ func (e *Evaluator) getMapMethod(m *MapValue, name string) Value {
 			Name: "keys",
 			Fn: func(args []Value, kwargs map[string]Value) (Value, error) {
 				keys := make([]Value, 0, len(m.Pairs))
-				for _, key := range m.Order {
+				for _, key := range m.Keys() {
 					keys = append(keys, &StringValue{Value: key})
 				}
 				return &ListValue{Elements: keys}, nil
@@ -462,7 +462,7 @@ func (e *Evaluator) getMapMethod(m *MapValue, name string) Value {
 			Name: "values",
 			Fn: func(args []Value, kwargs map[string]Value) (Value, error) {
 				values := make([]Value, 0, len(m.Pairs))
-				for _, key := range m.Order {
+				for _, key := range m.Keys() {
 					values = append(values, m.Pairs[key])
 				}
 				return &ListValue{Elements: values}, nil
@@ -473,7 +473,7 @@ func (e *Evaluator) getMapMethod(m *MapValue, name string) Value {
 			Name: "items",
 			Fn: func(args []Value, kwargs map[string]Value) (Value, error) {
 				items := make([]Value, 0, len(m.Pairs))
-				for _, key := range m.Order {
+				for _, key := range m.Keys() {
 					pair := &ListValue{Elements: []Value{
 						&StringValue{Value: key},
 						m.Pairs[key],
@@ -537,7 +537,7 @@ func (e *Evaluator) getMapMethod(m *MapValue, name string) Value {
 				if !ok {
 					return nil, fmt.Errorf("update() requires map argument")
 				}
-				for _, key := range other.Order {
+				for _, key := range other.Keys() {
 					m.Set(key, other.Pairs[key])
 				}
 				return m, nil
@@ -557,7 +557,7 @@ func (e *Evaluator) getMapMethod(m *MapValue, name string) Value {
 			Name: "copy",
 			Fn: func(args []Value, kwargs map[string]Value) (Value, error) {
 				newMap := NewMapValue()
-				for _, key := range m.Order {
+				for _, key := range m.Keys() {
 					newMap.Set(key, m.Pairs[key])
 				}
 				return newMap, nil
@@ -575,10 +575,10 @@ func (e *Evaluator) getMapMethod(m *MapValue, name string) Value {
 					return nil, fmt.Errorf("merge() requires map argument")
 				}
 				newMap := NewMapValue()
-				for _, key := range m.Order {
+				for _, key := range m.Keys() {
 					newMap.Set(key, m.Pairs[key])
 				}
-				for _, key := range other.Order {
+				for _, key := range other.Keys() {
 					newMap.Set(key, other.Pairs[key])
 				}
 				return newMap, nil

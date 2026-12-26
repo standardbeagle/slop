@@ -1497,7 +1497,7 @@ func (e *Evaluator) makeIterator(val Value) (*IteratorValue, error) {
 
 	case *MapValue:
 		items := make([]Value, 0, len(v.Pairs))
-		for _, key := range v.Order {
+		for _, key := range v.Keys() {
 			items = append(items, &StringValue{Value: key})
 		}
 		return &IteratorValue{

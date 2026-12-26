@@ -10,9 +10,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"html"
+	"maps"
 	"net/mail"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -250,11 +252,13 @@ func jsonToValue(data interface{}) evaluator.Value {
 		}
 		return &evaluator.ListValue{Elements: items}
 	case map[string]interface{}:
-		pairs := make(map[string]evaluator.Value)
-		for k, val := range v {
-			pairs[k] = jsonToValue(val)
+		// Sorted, for the decoded map has lost the order of the text and a script
+		// should give the same output each time it runs.
+		result := evaluator.NewMapValue()
+		for _, k := range slices.Sorted(maps.Keys(v)) {
+			result.Set(k, jsonToValue(v[k]))
 		}
-		return &evaluator.MapValue{Pairs: pairs}
+		return result
 	default:
 		return &evaluator.StringValue{Value: fmt.Sprintf("%v", v)}
 	}
