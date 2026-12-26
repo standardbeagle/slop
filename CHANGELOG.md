@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-26
+
 ### Fixed
 
 - `MaxDuration` holds for every script: it is checked at each call of a function or lambda and each callback of a builtin such as `map`, not only in `for` loops and service calls. A function that calls itself twice ran on past it.
