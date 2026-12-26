@@ -82,6 +82,11 @@ func (e *Evaluator) Eval(node ast.Node) (Value, error) {
 	if node == nil {
 		return nil, nil
 	}
+	if err := e.ctx.enterEval(); err != nil {
+		return nil, err
+	}
+	defer e.ctx.exitEval()
+
 	result, err := evalNode(e, node)
 	// Sync per-frame control-flow state to Context so external observers
 	// (checkpoint, tests, runtime) see consistent state.

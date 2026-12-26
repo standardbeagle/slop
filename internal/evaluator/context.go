@@ -138,6 +138,9 @@ type Context struct {
 	// Execution limits
 	Limits *ExecutionLimits
 
+	// Current nesting of Eval, see enterEval
+	evalDepth int
+
 	// Transaction log for rollback
 	TxLog *TransactionLog
 
@@ -166,6 +169,11 @@ type Context struct {
 // of the host. This default keeps the guard always-on while staying well below
 // the depth at which the goroutine stack overflows.
 const DefaultMaxCallDepth = 5000
+
+// maxEvalDepth bounds nested evaluation. The call depth alone does not bound the
+// Go stack: each call uses as much of it as its body nests expressions. 200000
+// levels leave 40 per call at the default call depth.
+const maxEvalDepth = 200_000
 
 // ExecutionLimits defines limits on script execution.
 type ExecutionLimits struct {
@@ -624,6 +632,21 @@ func (c *Context) EnterCall() error {
 		return fmt.Errorf("call depth limit exceeded (%d): possible infinite recursion", max)
 	}
 	return nil
+}
+
+// enterEval records entry into the evaluation of one syntax node and refuses
+// nesting beyond maxEvalDepth. It must be paired with exitEval.
+func (c *Context) enterEval() error {
+	if c.evalDepth >= maxEvalDepth {
+		return fmt.Errorf("evaluation depth limit exceeded (%d): expressions nested too deeply in recursive calls", maxEvalDepth)
+	}
+	c.evalDepth++
+	return nil
+}
+
+// exitEval is the inverse of enterEval.
+func (c *Context) exitEval() {
+	c.evalDepth--
 }
 
 // ExitCall records return from a user function or lambda body. It is the inverse
