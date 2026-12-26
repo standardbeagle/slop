@@ -1004,3 +1004,25 @@ str(seen)
 		assert.Equal(t, want.String(), got)
 	}
 }
+
+// store_* values are shared by all runtimes of a process. Run with -race.
+func TestStoreIsSafeForScriptsSideBySide(t *testing.T) {
+	const script = `
+for i in range(200):
+    store_set("side-by-side", i)
+    store_get("side-by-side")
+    store_exists("side-by-side")
+    store_keys("side")
+store_delete("side-by-side")
+`
+	var wg sync.WaitGroup
+	for range 4 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			_, err := NewRuntime().Execute(script)
+			assert.NoError(t, err)
+		}()
+	}
+	wg.Wait()
+}

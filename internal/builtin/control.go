@@ -3,13 +3,18 @@ package builtin
 import (
 	"fmt"
 	"log"
+	"sync"
 
 	"github.com/standardbeagle/slop/internal/evaluator"
 )
 
 // Store is a simple in-memory key-value store.
 // In a real implementation, this would be backed by persistent storage.
-var globalStore = make(map[string]evaluator.Value)
+// All runtimes of a process share it; storeMu makes that safe.
+var (
+	storeMu     sync.RWMutex
+	globalStore = make(map[string]evaluator.Value)
+)
 
 func (r *Registry) registerControlFunctions() {
 	// Logging
@@ -130,7 +135,10 @@ func builtinStoreGet(args []evaluator.Value, _ map[string]evaluator.Value) (eval
 		return nil, err
 	}
 
-	if val, ok := globalStore[key]; ok {
+	storeMu.RLock()
+	val, ok := globalStore[key]
+	storeMu.RUnlock()
+	if ok {
 		return val, nil
 	}
 
@@ -151,7 +159,9 @@ func builtinStoreSet(args []evaluator.Value, _ map[string]evaluator.Value) (eval
 		return nil, err
 	}
 
+	storeMu.Lock()
 	globalStore[key] = args[1]
+	storeMu.Unlock()
 	return evaluator.NONE, nil
 }
 
@@ -165,7 +175,9 @@ func builtinStoreDelete(args []evaluator.Value, _ map[string]evaluator.Value) (e
 		return nil, err
 	}
 
+	storeMu.Lock()
 	delete(globalStore, key)
+	storeMu.Unlock()
 	return evaluator.NONE, nil
 }
 
@@ -179,7 +191,10 @@ func builtinStoreExists(args []evaluator.Value, _ map[string]evaluator.Value) (e
 		return nil, err
 	}
 
-	if _, ok := globalStore[key]; ok {
+	storeMu.RLock()
+	_, ok := globalStore[key]
+	storeMu.RUnlock()
+	if ok {
 		return evaluator.TRUE, nil
 	}
 	return evaluator.FALSE, nil
@@ -200,6 +215,8 @@ func builtinStoreKeys(args []evaluator.Value, _ map[string]evaluator.Value) (eva
 	}
 
 	keys := make([]evaluator.Value, 0)
+	storeMu.RLock()
+	defer storeMu.RUnlock()
 	for k := range globalStore {
 		if prefix == "" || len(k) >= len(prefix) && k[:len(prefix)] == prefix {
 			keys = append(keys, &evaluator.StringValue{Value: k})
