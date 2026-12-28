@@ -687,14 +687,10 @@ func (s *Serializer) CreateCheckpoint(ctx *Context, script string, pos Position,
 		return nil, fmt.Errorf("serializing context: %w", err)
 	}
 
-	// Generate script hash
-	hash := sha256.Sum256([]byte(script))
-	hashStr := fmt.Sprintf("%x", hash)
-
 	return &Checkpoint{
 		Version:           CheckpointVersion,
 		Script:            script,
-		ScriptHash:        hashStr,
+		ScriptHash:        HashScript(script),
 		Position:          pos,
 		Context:           serCtx,
 		CreatedAt:         time.Now(),
