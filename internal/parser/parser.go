@@ -141,6 +141,10 @@ func (p *Parser) registerInfix(tokenType lexer.TokenType, fn infixParseFn) {
 func (p *Parser) nextToken() {
 	p.curToken = p.peekToken
 	p.peekToken = p.l.NextToken()
+	// Noted here because not every caller looks at the token that ends a statement.
+	if p.peekTokenIs(lexer.ILLEGAL) && p.peekToken.Literal == lexer.NUL {
+		p.errors = append(p.errors, &Error{Token: p.peekToken, Message: "a script cannot contain a NUL byte"})
+	}
 }
 
 func (p *Parser) curTokenIs(t lexer.TokenType) bool {

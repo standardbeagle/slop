@@ -760,3 +760,29 @@ func TestNextToken_InvalidUTF8(t *testing.T) {
 		})
 	}
 }
+
+// A NUL byte is not the end of the script.
+func TestNextToken_NUL(t *testing.T) {
+	tests := []struct {
+		name, input  string
+		line, column int
+	}{
+		{"in the code", "x = 1\ny \x00= 2\n", 2, 3},
+		{"in a string", "x = 1\ny = \"a\x00b\"\n", 2, 7},
+		{"in a comment", "x = 1\n# a\x00b\ny = 2\n", 2, 4},
+		{"in a block", "if x:\n    y\n\x00", 3, 1},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var got []Token
+			toks := New(tt.input).Tokenize()
+			for _, tok := range toks {
+				if tok.Type == ILLEGAL {
+					got = append(got, tok)
+				}
+			}
+			assert.Equal(t, []Token{{Type: ILLEGAL, Literal: NUL, Line: tt.line, Column: tt.column}}, got)
+			assert.Equal(t, EOF, toks[len(toks)-1].Type)
+		})
+	}
+}
