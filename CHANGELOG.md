@@ -12,6 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `sorted(list, key)` and `list.sort(key)` sort by the key function, given as the argument or as `key:`; both ignored it without a word. `list.sort` takes `reverse: true` too. A function of two items (a comparison) is refused.
 - Errors name the right column. After the first line it was one too low, and so it was for a `===SOURCE: ...===` header anywhere. Checkpoints saved by an older version still resume; an older version does not find the lambdas in a checkpoint saved by this one.
 - A lambda or function in a variable works after `slop resume` wherever it was made. It came back without its body when it was written as a `key: value` argument or in a pipeline, `match`, set, `emit`, comprehension or default value, and always after a second pause; one made inside a function or a loop came back without the variables it was made with. What cannot be restored, for example because the script in the checkpoint was changed above the lambda, is now an error at resume.
+- After `slop resume`, a builtin or service under a second name (`biggest = max`) or handed to a function is still there, a variable named like a builtin keeps its value, and of two functions with one name the right one runs. The method of a value kept in a variable (`up = "a".upper`) is refused when the checkpoint is saved; it was left out without a word.
 
 ## [0.4.2] - 2026-12-26
 

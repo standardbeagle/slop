@@ -1200,6 +1200,9 @@ func (e *Evaluator) evalMemberExpression(node *ast.MemberExpression) (Value, err
 
 	// Check for method on value types
 	if method := e.getMethod(obj, propName); method != nil {
+		if b, ok := method.(*BuiltinValue); ok {
+			b.IsMethod = true
+		}
 		return method, nil
 	}
 

@@ -28,7 +28,7 @@ type Deserializer struct {
 	program       *ast.Program
 	builtins      map[string]*BuiltinValue
 	services      map[string]Service
-	funcDefs      map[string]*ast.DefStatement      // Function definitions by name
+	funcDefs      map[string][]*ast.DefStatement    // Function definitions by name
 	lambdaExprs   map[string]*ast.LambdaExpression  // Lambda expressions by position key
 }
 
@@ -39,7 +39,7 @@ func NewDeserializer(program *ast.Program, builtins map[string]*BuiltinValue, se
 		program:     program,
 		builtins:    builtins,
 		services:    services,
-		funcDefs:    make(map[string]*ast.DefStatement),
+		funcDefs:    make(map[string][]*ast.DefStatement),
 		lambdaExprs: make(map[string]*ast.LambdaExpression),
 	}
 
@@ -58,7 +58,7 @@ type definitionIndex struct {
 }
 
 func (x *definitionIndex) VisitDefStatement(s *ast.DefStatement) error {
-	x.d.funcDefs[s.Name.Value] = s
+	x.d.funcDefs[s.Name.Value] = append(x.d.funcDefs[s.Name.Value], s)
 	return nil
 }
 
@@ -237,9 +237,9 @@ func (d *Deserializer) deserializeFunction(data json.RawMessage) (*FunctionValue
 	}
 
 	// Look up function definition in AST
-	defStmt, ok := d.funcDefs[ref.Name]
-	if !ok {
-		return nil, fmt.Errorf("function definition not found: %s", ref.Name)
+	defStmt, err := d.functionAt(ref)
+	if err != nil {
+		return nil, err
 	}
 
 	f := &FunctionValue{
@@ -248,11 +248,31 @@ func (d *Deserializer) deserializeFunction(data json.RawMessage) (*FunctionValue
 		Body:       defStmt.Body,
 	}
 
-	var err error
 	if f.Env, err = d.closureScope(ref.ClosureScopeID); err != nil {
 		return nil, fmt.Errorf("function %s: %w", ref.Name, err)
 	}
 	return f, nil
+}
+
+// functionAt finds the definition a checkpoint names. The position decides only
+// between several of one name, so a script may be changed above a function.
+func (d *Deserializer) functionAt(ref FunctionRef) (*ast.DefStatement, error) {
+	defs := d.funcDefs[ref.Name]
+	switch {
+	case len(defs) == 0:
+		return nil, fmt.Errorf("function definition not found: %s", ref.Name)
+	case len(defs) == 1:
+		return defs[0], nil
+	case ref.Position == nil:
+		return nil, fmt.Errorf("the script defines the function %s %d times, and the checkpoint does not say which one it means", ref.Name, len(defs))
+	}
+	// Two bodies never start on one line, so the line is enough.
+	for _, def := range defs {
+		if def.Body.Pos.Line == ref.Position.Line {
+			return def, nil
+		}
+	}
+	return nil, fmt.Errorf("the script defines the function %s %d times, but not at line %d", ref.Name, len(defs), ref.Position.Line)
 }
 
 // lambdaAt finds the lambda a checkpoint names by its position. Up to version
@@ -665,9 +685,12 @@ func (d *Deserializer) DeserializeContext(sc *SerializedContext) (*Context, erro
 		}
 	}
 
-	// Register builtins in globals
+	// Register builtins in globals, except where the script gave the name to
+	// something else.
 	for name, builtin := range d.builtins {
-		ctx.Globals.Set(name, builtin)
+		if _, ok := ctx.Globals.store[name]; !ok {
+			ctx.Globals.Set(name, builtin)
+		}
 	}
 
 	// Register services in globals

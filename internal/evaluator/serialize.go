@@ -228,6 +228,9 @@ func (s *Serializer) SerializeValue(v Value) (*SerializedValue, error) {
 		return s.serializeLambda(val)
 
 	case *BuiltinValue:
+		if val.IsMethod {
+			return nil, fmt.Errorf("checkpoint does not support the method %q of a value; use a lambda that calls it", val.Name)
+		}
 		data, _ := json.Marshal(val.Name)
 		return &SerializedValue{Type: "builtin", Data: data}, nil
 
@@ -439,12 +442,15 @@ func (s *Serializer) SerializeScope(scope *Scope, isGlobal bool) (*SerializedSco
 	}
 
 	for name, val := range scope.store {
-		// Skip builtins and services in serialization (they're restored on load)
-		if _, ok := val.(*BuiltinValue); ok {
-			continue
-		}
-		if _, ok := val.(*ServiceValue); ok {
-			continue
+		// The builtins and services under their own names in the global scope
+		// are registered again on load.
+		if isGlobal {
+			if b, ok := val.(*BuiltinValue); ok && b.Name == name && !b.IsMethod {
+				continue
+			}
+			if svc, ok := val.(*ServiceValue); ok && svc.Name == name {
+				continue
+			}
 		}
 
 		ser, err := s.SerializeValue(val)

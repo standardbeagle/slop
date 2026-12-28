@@ -1079,7 +1079,7 @@ func TestDeserializeLambda_ColumnOfOlderVersions(t *testing.T) {
 // Version 0.4.2 left out the scope a returned lambda was made in.
 func TestDeserializeLambda_WithoutItsScope(t *testing.T) {
 	program := parser.New(lexer.New("f = x -> x")).ParseProgram()
-	data := json.RawMessage(`{"position": {"line": 1, "column": 5}, "closure_scope_id": "scope_9", "parameter_names": ["x"]}`)
+	data := json.RawMessage(`{"position": {"line": 1, "column": 7}, "closure_scope_id": "scope_9", "parameter_names": ["x"]}`)
 	_, err := NewDeserializer(program, nil, nil).deserializeLambda(data)
 	if err == nil || !strings.Contains(err.Error(), "scope_9") {
 		t.Errorf("error = %v, want one that names scope_9", err)
