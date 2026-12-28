@@ -470,9 +470,8 @@ func (c *Context) PopScope() {
 	}
 }
 
-// RegisterService registers an MCP service. It replaces a builtin of that name.
+// RegisterService registers an MCP service.
 func (c *Context) RegisterService(name string, service Service) {
-	delete(c.Builtins, name)
 	c.Services[name] = service
 	c.Globals.Set(name, &ServiceValue{Name: name, Service: service})
 }
