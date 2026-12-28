@@ -89,6 +89,13 @@ func (l *Lexer) readChar() {
 	l.column++
 }
 
+// nextLine moves past a line break to the first character of the next line.
+func (l *Lexer) nextLine() {
+	l.line++
+	l.column = 0
+	l.readChar()
+}
+
 func (l *Lexer) peekChar() rune {
 	if l.readPos >= len(l.input) {
 		return 0
@@ -445,9 +452,7 @@ func (l *Lexer) scanToken() Token {
 	case '\n':
 		tok.Type = NEWLINE
 		tok.Literal = "\n"
-		l.readChar()
-		l.line++
-		l.column = 0
+		l.nextLine()
 		l.atLineStart = true
 
 	case '#':
@@ -493,9 +498,7 @@ func (l *Lexer) skipLineBreaks() {
 			l.skipComment()
 			continue
 		}
-		l.readChar()
-		l.line++
-		l.column = 0
+		l.nextLine()
 		l.lineIndent = l.readIndent()
 		l.skipWhitespace()
 	}
@@ -531,9 +534,7 @@ func (l *Lexer) processIndentation() []Token {
 
 		// Skip blank lines
 		if l.ch == '\n' {
-			l.readChar()
-			l.line++
-			l.column = 0
+			l.nextLine()
 			continue
 		}
 
@@ -541,9 +542,7 @@ func (l *Lexer) processIndentation() []Token {
 		if l.ch == '#' {
 			l.skipComment()
 			if l.ch == '\n' {
-				l.readChar()
-				l.line++
-				l.column = 0
+				l.nextLine()
 				continue
 			}
 			break
@@ -673,7 +672,7 @@ func (l *Lexer) readString(quote rune) string {
 }
 
 func (l *Lexer) readModuleHeader() Token {
-	tok := Token{Line: l.line, Column: l.column - 2} // -2 for the == already consumed
+	tok := Token{Line: l.line, Column: l.column - 1} // the second = is the current character
 
 	// We've seen "==" and peeked "=", so consume the third "=" and move past it
 	l.readChar() // now l.ch is the third '='

@@ -1,7 +1,9 @@
 package lexer
 
 import (
+	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -688,4 +690,45 @@ func TestTokenType_String(t *testing.T) {
 	assert.Equal(t, "+", PLUS.String())
 	assert.Equal(t, "IDENT", IDENT.String())
 	assert.Equal(t, "EOF", EOF.String())
+}
+
+// Every way to reach a new line counts its columns from 1.
+func TestNextToken_ColumnAfterLineBreak(t *testing.T) {
+	tests := []struct {
+		name  string
+		input string
+	}{
+		{"first line", "here"},
+		{"next line", "x = 1\nhere"},
+		{"indented", "if x:\n    here"},
+		{"after a blank line", "x = 1\n\nhere"},
+		{"after a comment line", "x = 1\n# note\nhere"},
+		{"inside brackets", "x = [\n  here]"},
+		{"after a comment inside brackets", "x = [ # note\n  here]"},
+		{"windows line break", "x = 1\r\nhere"},
+		{"letters outside ASCII before it", "x = 1\né, here"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			lines := strings.Split(tt.input, "\n")
+			last := lines[len(lines)-1]
+			want := utf8.RuneCountInString(last[:strings.Index(last, "here")]) + 1
+			for _, tok := range New(tt.input).Tokenize() {
+				if tok.Literal == "here" {
+					assert.Equal(t, len(lines), tok.Line)
+					assert.Equal(t, want, tok.Column)
+					return
+				}
+			}
+			t.Fatal("no token 'here'")
+		})
+	}
+}
+
+func TestNextToken_ColumnOfModuleHeader(t *testing.T) {
+	for _, tok := range New("===SOURCE: a===\nx = 1\n===MAIN===\n").Tokenize() {
+		if tok.Type == SOURCE || tok.Type == MAIN {
+			assert.Equal(t, 1, tok.Column, tok.Literal)
+		}
+	}
 }
