@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- `sorted(list, key)` and `list.sort(key)` sort by the key function, given as the argument or as `key:`; both ignored it without a word. `list.sort` takes `reverse: true` too. A function of two items (a comparison) is refused.
+
 ## [0.4.2] - 2026-12-26
 
 ### Added
