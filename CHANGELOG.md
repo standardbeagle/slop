@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A byte that is not UTF-8 no longer takes the two characters after it along.
 - A builtin the Go host registers is still there after a resume; it was undefined, and one under a second name stopped the resume.
 - A checkpoint never replaces another one. Two pauses within one second wrote the same file; the second is now `<time>_002.json`.
+- A script with a byte that is not UTF-8 resumes from its checkpoint; `slop resume` said the script had been modified.
 - A NUL byte in a script is an error that names its line. The script ended there without a word and reported success.
 
 ## [0.4.2] - 2026-12-26

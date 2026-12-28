@@ -702,8 +702,9 @@ func (s *Serializer) CreateCheckpoint(ctx *Context, script string, pos Position,
 	}, nil
 }
 
-// HashScript returns the SHA256 hash of a script.
+// HashScript returns the SHA256 hash of a script. Each byte that is not UTF-8
+// counts as U+FFFD, which is what the JSON of a checkpoint makes of it.
 func HashScript(script string) string {
-	hash := sha256.Sum256([]byte(script))
+	hash := sha256.Sum256([]byte(string([]rune(script))))
 	return fmt.Sprintf("%x", hash)
 }

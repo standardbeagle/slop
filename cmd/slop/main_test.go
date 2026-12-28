@@ -37,6 +37,27 @@ func writeScript(t *testing.T, src string) string {
 	return path
 }
 
+func TestResumeScriptWithInvalidUTF8(t *testing.T) {
+	// The lambda is found by its column, so each byte must stay one character.
+	for name, src := range map[string]string{
+		"in a comment":                "# caf\xe9\nf = (x) -> x + 1\npause(\"one\")\nf(1)\n",
+		"in a string before a lambda": "fs = [\"\xff\xfe\", (x) -> x + 1]\npause(\"one\")\nf = fs[1]\nf(1)\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			_, stderr, err := slopCmd(t, "run", writeScript(t, src), "--checkpoint-dir", dir)
+			require.NoError(t, err, stderr)
+			files, err := filepath.Glob(filepath.Join(dir, "*.json"))
+			require.NoError(t, err)
+			require.Len(t, files, 1)
+
+			stdout, stderr, err := slopCmd(t, "resume", files[0])
+			require.NoError(t, err, stderr)
+			assert.Equal(t, "2\n", stdout)
+		})
+	}
+}
+
 func TestNULByteIsAnError(t *testing.T) {
 	for name, src := range map[string]string{
 		"in the code":                  "emit(1)\nemit(2)\x00\nemit(3)\n",
