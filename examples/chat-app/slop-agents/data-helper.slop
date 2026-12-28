@@ -27,7 +27,7 @@ elif "sort" in lower(user_msg):
     emit("**Ascending (A-Z, 0-9):**\n")
     emit("```\n")
     emit("sorted(data)                  # Simple sort\n")
-    emit("sorted(data, key: 'name')     # Sort by field\n")
+    emit("sorted(data, key: (d) -> get(d, 'name'))  # Sort by field\n")
     emit("```\n\n")
     emit("**Descending (Z-A, 9-0):**\n")
     emit("```\n")

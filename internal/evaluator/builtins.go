@@ -405,18 +405,16 @@ func (e *Evaluator) getListMethod(l *ListValue, name string) Value {
 		return &BuiltinValue{
 			Name: "sort",
 			Fn: func(args []Value, kwargs map[string]Value) (Value, error) {
-				// Simple in-place sort using bubble sort (for correctness, not performance)
-				for i := 0; i < len(l.Elements); i++ {
-					for j := i + 1; j < len(l.Elements); j++ {
-						cmp, err := Compare(l.Elements[i], l.Elements[j])
-						if err != nil {
-							return nil, err
-						}
-						if cmp > 0 {
-							l.Elements[i], l.Elements[j] = l.Elements[j], l.Elements[i]
-						}
+				items, err := SortValues("sort", l.Elements, args, kwargs, func(fn Value, args []Value) (Value, error) {
+					if err := e.ctx.IncrementIterations(); err != nil {
+						return nil, err
 					}
+					return e.callFunction(fn, args, nil)
+				})
+				if err != nil {
+					return nil, err
 				}
+				l.Elements = items
 				return l, nil
 			},
 		}

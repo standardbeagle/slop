@@ -2,7 +2,6 @@ package builtin
 
 import (
 	"fmt"
-	"sort"
 
 	"github.com/standardbeagle/slop/internal/evaluator"
 )
@@ -15,7 +14,7 @@ func (r *Registry) registerListFunctions() {
 	r.Register("pop", builtinPop)
 	r.Register("clear", builtinClear)
 	r.Register("index", builtinIndex)
-	r.Register("sorted", builtinSorted)
+	r.Register("sorted", r.builtinSorted)
 	r.Register("reversed", builtinReversed)
 	r.Register("copy", builtinCopy)
 	r.Register("first", builtinFirst)
@@ -198,7 +197,7 @@ func builtinIndex(args []evaluator.Value, _ map[string]evaluator.Value) (evaluat
 	return nil, fmt.Errorf("index() element not in list")
 }
 
-func builtinSorted(args []evaluator.Value, kwargs map[string]evaluator.Value) (evaluator.Value, error) {
+func (r *Registry) builtinSorted(args []evaluator.Value, kwargs map[string]evaluator.Value) (evaluator.Value, error) {
 	if err := requireRangeArgs("sorted", args, 1, 2); err != nil {
 		return nil, err
 	}
@@ -206,57 +205,10 @@ func builtinSorted(args []evaluator.Value, kwargs map[string]evaluator.Value) (e
 	if err != nil {
 		return nil, err
 	}
-
-	// Make a copy
-	items := make([]evaluator.Value, len(list))
-	copy(items, list)
-
-	// Check for reverse kwarg
-	reverse := false
-	if rv, ok := kwargs["reverse"]; ok {
-		if bv, ok := rv.(*evaluator.BoolValue); ok {
-			reverse = bv.Value
-		}
+	items, err := evaluator.SortValues("sorted", list, args[1:], kwargs, r.callFunction)
+	if err != nil {
+		return nil, err
 	}
-
-	// Get key function if provided
-	var keyFn evaluator.Value
-	if len(args) == 2 {
-		keyFn = args[1]
-	}
-	if kv, ok := kwargs["key"]; ok {
-		keyFn = kv
-	}
-
-	// Sort with comparison
-	var sortErr error
-	sort.SliceStable(items, func(i, j int) bool {
-		if sortErr != nil {
-			return false
-		}
-		a, b := items[i], items[j]
-
-		// Apply key function if provided
-		if keyFn != nil {
-			// This is simplified - in real implementation we'd need to call the function
-			// through the evaluator
-		}
-
-		cmp, err := evaluator.Compare(a, b)
-		if err != nil {
-			sortErr = err
-			return false
-		}
-		if reverse {
-			return cmp > 0
-		}
-		return cmp < 0
-	})
-
-	if sortErr != nil {
-		return nil, sortErr
-	}
-
 	return &evaluator.ListValue{Elements: items}, nil
 }
 

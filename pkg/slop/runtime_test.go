@@ -1078,3 +1078,61 @@ func TestPrintingAndConvertingIsBounded(t *testing.T) {
 	assert.Equal(t, map[string]any{"n": int64(1), "list": []any{"{...}"}}, ValueToGo(cyclic(1)))
 	assert.Contains(t, deep().String(), "[...]")
 }
+
+func TestSortByKey(t *testing.T) {
+	people := `people = [{name: "Cy", age: 30}, {name: "Al", age: 20}, {name: "Bo", age: 30}]` + "\n"
+	compare := "def by_two(a, b):\n    return a - b\n"
+	tests := []struct {
+		name string
+		code string
+		want string
+	}{
+		{"sorted, second argument", `sorted([3, 1, 2], (a) -> -a)`, "[3, 2, 1]"},
+		{"sorted, key", `sorted([3, 1, 2], key: (a) -> -a)`, "[3, 2, 1]"},
+		{"sorted, builtin as key", `sorted(["ccc", "a", "bb"], key: len)`, "[a, bb, ccc]"},
+		{"sorted, equal keys keep their order", people + `sorted(people, key: (p) -> p.age) | map((p) -> p.name)`, "[Al, Cy, Bo]"},
+		{"sorted, reverse keeps it too", people + `sorted(people, key: (p) -> p.age, reverse: true) | map((p) -> p.name)`, "[Cy, Bo, Al]"},
+		{"sorted, no key", `sorted([3, 1, 2], key: none, reverse: true)`, "[3, 2, 1]"},
+		{"sorted leaves the list", "l = [3, 1, 2]\nsorted(l, (a) -> -a)\nl", "[3, 1, 2]"},
+		{"sort, argument", "l = [3, 1, 2]\nl.sort((a) -> -a)\nl", "[3, 2, 1]"},
+		{"sort, key and reverse", "l = [3, 1, 2]\nl.sort(key: (a) -> -a, reverse: true)\nl", "[1, 2, 3]"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			result, err := NewRuntime().Execute(tt.code)
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, result.String())
+		})
+	}
+
+	refused := []struct {
+		name string
+		code string
+		want string
+	}{
+		{"comparison lambda", `sorted([3, 1, 2], (a, b) -> a - b)`, "key:"},
+		{"comparison function", compare + `sorted([3, 1, 2], by_two)`, "key:"},
+		{"comparison in sort", "l = [3, 1, 2]\nl.sort((a, b) -> a - b)", "key:"},
+		{"no function", `sorted([3, 1, 2], key: "name")`, "requires callable"},
+		{"error in the key", `sorted([1, 0], key: (a) -> 1 / a)`, "division by zero"},
+	}
+	for _, tt := range refused {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := NewRuntime().Execute(tt.code)
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), tt.want)
+		})
+	}
+
+	t.Run("the key is called once per item", func(t *testing.T) {
+		calls := 0
+		rt := NewRuntime()
+		rt.RegisterBuiltin("counted", func(args []evaluator.Value, _ map[string]evaluator.Value) (evaluator.Value, error) {
+			calls++
+			return args[0], nil
+		})
+		_, err := rt.Execute(`sorted([5, 3, 4, 1, 2], key: counted)`)
+		require.NoError(t, err)
+		assert.Equal(t, 5, calls)
+	})
+}
