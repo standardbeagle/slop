@@ -18,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A checkpoint never replaces another one. Two pauses within one second wrote the same file; the second is now `<time>_002.json`.
 - A script with a byte that is not UTF-8 resumes from its checkpoint; `slop resume` said the script had been modified.
 - A NUL byte in a script is an error that names its line. The script ended there without a word and reported success.
+- When the Go host registers a builtin and a service under one name, the last one holds after a resume too, and `Services()` no longer lists a service that a builtin replaced.
 
 ## [0.4.2] - 2026-12-26
 
