@@ -6,6 +6,10 @@ import (
 	"unicode/utf8"
 )
 
+// NUL is the literal of the ILLEGAL token for a NUL byte, wherever it is in the
+// script. The lexer stops there.
+const NUL = "\x00"
+
 // TokenHandler is a function that handles tokenization for a specific character.
 type TokenHandler func(l *Lexer) Token
 
@@ -436,6 +440,14 @@ func (l *Lexer) scanToken() Token {
 
 	switch l.ch {
 	case 0:
+		if l.pos < len(l.input) {
+			// A NUL byte in the script, not its end. The rest is not read.
+			tok.Type = ILLEGAL
+			tok.Literal = NUL
+			l.readPos = len(l.input)
+			l.readChar()
+			return tok
+		}
 		// At EOF, emit DEDENT for each remaining indent level
 		if len(l.indentStack) > 1 {
 			l.indentStack = l.indentStack[:len(l.indentStack)-1]

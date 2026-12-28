@@ -686,9 +686,11 @@ func (d *Deserializer) DeserializeContext(sc *SerializedContext) (*Context, erro
 		}
 	}
 
-	// Register builtins in globals
+	// Register builtins in globals. Not by addBuiltin: Services is the map of the
+	// caller, and a service in it wins over a builtin.
 	for name, builtin := range d.builtins {
-		ctx.addBuiltin(name, builtin)
+		ctx.Builtins[name] = builtin
+		ctx.Globals.Set(name, builtin)
 	}
 
 	// Register services in globals

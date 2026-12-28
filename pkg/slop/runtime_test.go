@@ -1264,3 +1264,45 @@ func TestHostBuiltinsSurviveCheckpoints(t *testing.T) {
 		}
 	}
 }
+
+// Of a builtin and a service with one name the one registered last holds,
+// before a pause and after it.
+func TestLastRegistrationHoldsAfterAResume(t *testing.T) {
+	builtin := func([]evaluator.Value, map[string]evaluator.Value) (evaluator.Value, error) {
+		return &evaluator.IntValue{Value: 7}, nil
+	}
+	tests := map[string]struct {
+		src, want string
+		register  func(*Runtime)
+	}{
+		"builtin over the default service": {"a = llm()\npause(\"one\")\n[a, llm()]\n", "[7, 7]", func(rt *Runtime) {
+			rt.RegisterBuiltin("llm", builtin)
+		}},
+		"service over a builtin": {"a = both.x()\npause(\"one\")\n[a, both.x()]\n", "[1, 1]", func(rt *Runtime) {
+			rt.RegisterBuiltin("both", builtin)
+			rt.RegisterService("both", &countingService{})
+		}},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			start := func() *Runtime {
+				rt := NewRuntime()
+				tt.register(rt)
+				rt.SetCheckpointDir(dir)
+				return rt
+			}
+			_, path, err := start().ExecuteWithCheckpoints(tt.src)
+			require.NoError(t, err)
+			require.NotEmpty(t, path)
+
+			rt := start()
+			program, err := rt.Parse(tt.src)
+			require.NoError(t, err)
+			rt.SetCurrentProgram(program, tt.src)
+			result, _, err := rt.ResumeFromCheckpoint(path)
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, result.String())
+		})
+	}
+}
