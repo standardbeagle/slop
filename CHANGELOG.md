@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - `sorted(list, key)` and `list.sort(key)` sort by the key function, given as the argument or as `key:`; both ignored it without a word. `list.sort` takes `reverse: true` too. A function of two items (a comparison) is refused.
+- Errors name the right column. After the first line it was one too low, and so it was for a `===SOURCE: ...===` header anywhere. Checkpoints saved by an older version still resume; an older version does not find the lambdas in a checkpoint saved by this one.
 
 ## [0.4.2] - 2026-12-26
 

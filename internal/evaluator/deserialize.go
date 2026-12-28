@@ -345,6 +345,16 @@ func (d *Deserializer) deserializeFunction(data json.RawMessage) (*FunctionValue
 	return f, nil
 }
 
+// lambdaAt finds the lambda a checkpoint names by its position. Up to version
+// 0.4.2 columns after the first line were saved one too low. Two lambdas never
+// start in neighbouring columns, so the column after it can only be the same one.
+func (d *Deserializer) lambdaAt(pos Position) *ast.LambdaExpression {
+	if l, ok := d.lambdaExprs[fmt.Sprintf("%d:%d", pos.Line, pos.Column)]; ok || pos.Line == 1 {
+		return l
+	}
+	return d.lambdaExprs[fmt.Sprintf("%d:%d", pos.Line, pos.Column+1)]
+}
+
 func (d *Deserializer) deserializeLambda(data json.RawMessage) (*LambdaValue, error) {
 	var ref LambdaRef
 	if err := json.Unmarshal(data, &ref); err != nil {
@@ -354,8 +364,7 @@ func (d *Deserializer) deserializeLambda(data json.RawMessage) (*LambdaValue, er
 	// Try to look up lambda in AST by position
 	var lambdaExpr *ast.LambdaExpression
 	if ref.Position != nil {
-		key := fmt.Sprintf("%d:%d", ref.Position.Line, ref.Position.Column)
-		lambdaExpr = d.lambdaExprs[key]
+		lambdaExpr = d.lambdaAt(*ref.Position)
 	}
 
 	l := &LambdaValue{}

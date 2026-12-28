@@ -1049,3 +1049,29 @@ pause "checkpoint"`
 		t.Errorf("double(7) = %d, want 14", intResult.Value)
 	}
 }
+
+// Up to 0.4.2 a lambda after the first line was saved one column too low. Such a
+// checkpoint gets the same lambda back, also when others stand close to it.
+func TestDeserializeLambda_ColumnOfOlderVersions(t *testing.T) {
+	program := parser.New(lexer.New("a = x -> 1\nfs = [()->2,()->3,(y)->(z)->4,w->()->5]\n")).ParseProgram()
+	d := NewDeserializer(program, nil, nil)
+	if len(d.lambdaExprs) != 7 {
+		t.Fatalf("indexed %d lambdas, want 7", len(d.lambdaExprs))
+	}
+	for key, want := range d.lambdaExprs {
+		pos := Position{Line: want.Token.Line, Column: want.Token.Column}
+		if got := d.lambdaAt(pos); got != want {
+			t.Errorf("%s: got %v, want %v", key, got, want)
+		}
+		if pos.Line == 1 {
+			continue // was saved right
+		}
+		pos.Column--
+		if got := d.lambdaAt(pos); got != want {
+			t.Errorf("%s, saved by an older version: got %v, want %v", key, got, want)
+		}
+	}
+	if got := d.lambdaAt(Position{Line: 1, Column: 6}); got != nil {
+		t.Errorf("line 1 was never saved too low, got %v", got)
+	}
+}
