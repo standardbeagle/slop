@@ -732,3 +732,31 @@ func TestNextToken_ColumnOfModuleHeader(t *testing.T) {
 		}
 	}
 }
+
+// A byte that is not UTF-8 is one bad character; what follows it is kept.
+func TestNextToken_InvalidUTF8(t *testing.T) {
+	tests := []struct {
+		name, input string
+		want        []Token
+	}{
+		{"in a string", "\"a\xffbcd\" x", []Token{{Type: STRING, Literal: "a\uFFFDbcd"}, {Type: IDENT, Literal: "x"}}},
+		{"before the closing quote", "\"a\xff\" x", []Token{{Type: STRING, Literal: "a\uFFFD"}, {Type: IDENT, Literal: "x"}}},
+		{"at the end of a comment", "# a\xff\nx", []Token{{Type: IDENT, Literal: "x"}}},
+		{"as the last byte", "\"a\xff", []Token{{Type: STRING, Literal: "a\uFFFD"}}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var got []Token
+			for _, tok := range New(tt.input).Tokenize() {
+				switch tok.Type {
+				case NEWLINE:
+					got = append(got, Token{Type: NEWLINE})
+				case EOF:
+				default:
+					got = append(got, Token{Type: tok.Type, Literal: tok.Literal})
+				}
+			}
+			assert.Equal(t, tt.want, got)
+		})
+	}
+}

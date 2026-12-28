@@ -2,60 +2,46 @@ package evaluator
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 
 	"github.com/standardbeagle/slop/internal/ast"
 )
 
-// writeFileAtomic writes data to path atomically by writing to a temp file in
-// the same directory, fsyncing, and renaming.  If anything fails the temp file
-// is removed before returning the error.
-func writeFileAtomic(path string, data []byte, perm os.FileMode) error {
-	dir := filepath.Dir(path)
-
-	// Create temp file in same directory so rename is on the same filesystem.
-	tmp, err := os.CreateTemp(dir, ".tmp-checkpoint-*")
+// writeNewFile writes data to a new file name.json in dir and returns its path.
+// When that name is taken, by whatever process, it is name_002.json and so on; the
+// three digits keep up to 999 of them in the order of saving in a listing by name.
+// A write that fails leaves no file.
+func writeNewFile(dir, name string, data []byte) (string, error) {
+	path := filepath.Join(dir, name+".json")
+	f, err := createNew(path)
+	for n := 2; errors.Is(err, fs.ErrExist); n++ {
+		path = filepath.Join(dir, fmt.Sprintf("%s_%03d.json", name, n))
+		f, err = createNew(path)
+	}
 	if err != nil {
-		return fmt.Errorf("atomic write: create temp: %w", err)
-	}
-	tmpPath := tmp.Name()
-
-	// Always clean up on failure.
-	ok := false
-	defer func() {
-		if !ok {
-			os.Remove(tmpPath)
-		}
-	}()
-
-	if _, err = tmp.Write(data); err != nil {
-		tmp.Close()
-		return fmt.Errorf("atomic write: write temp: %w", err)
+		return "", err
 	}
 
-	// fsync before rename so data is durable even if the OS crashes.
-	if err = tmp.Sync(); err != nil {
-		tmp.Close()
-		return fmt.Errorf("atomic write: sync temp: %w", err)
+	_, err = f.Write(data)
+	if err == nil {
+		err = f.Sync() // durable even if the OS crashes
 	}
-
-	if err = tmp.Close(); err != nil {
-		return fmt.Errorf("atomic write: close temp: %w", err)
+	if closeErr := f.Close(); err == nil {
+		err = closeErr
 	}
-
-	// Apply desired permissions before rename.
-	if err = os.Chmod(tmpPath, perm); err != nil {
-		return fmt.Errorf("atomic write: chmod temp: %w", err)
+	if err != nil {
+		os.Remove(path)
+		return "", err
 	}
+	return path, nil
+}
 
-	if err = os.Rename(tmpPath, path); err != nil {
-		return fmt.Errorf("atomic write: rename: %w", err)
-	}
-
-	ok = true
-	return nil
+func createNew(path string) (*os.File, error) {
+	return os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0644)
 }
 
 // CheckpointManager handles checkpoint save/load operations.
@@ -83,7 +69,8 @@ func (cm *CheckpointManager) GetProgram() *ast.Program {
 	return cm.program
 }
 
-// SaveCheckpoint saves a checkpoint to disk.
+// SaveCheckpoint saves a checkpoint to a file of its own and returns the path.
+// It never replaces a file that is there.
 func (cm *CheckpointManager) SaveCheckpoint(ctx *Context, pos Position, name string) (string, error) {
 	if cm.checkpointDir == "" {
 		return "", fmt.Errorf("checkpoint directory not configured")
@@ -123,12 +110,8 @@ func (cm *CheckpointManager) SaveCheckpoint(ctx *Context, pos Position, name str
 		return "", fmt.Errorf("failed to serialize checkpoint: %w", err)
 	}
 
-	// Generate filename
-	filename := cm.generateFilename(checkpoint)
-	path := filepath.Join(cm.checkpointDir, filename)
-
-	// Write to file atomically (temp + fsync + rename) to avoid corruption on crash or disk-full.
-	if err := writeFileAtomic(path, data, 0644); err != nil {
+	path, err := writeNewFile(cm.checkpointDir, checkpointFileName(checkpoint), data)
+	if err != nil {
 		return "", fmt.Errorf("failed to write checkpoint file: %w", err)
 	}
 
@@ -230,15 +213,15 @@ func (cm *CheckpointManager) readCheckpointInfo(path string) (CheckpointInfo, er
 	}, nil
 }
 
-func (cm *CheckpointManager) generateFilename(checkpoint *Checkpoint) string {
+// checkpointFileName is the name of a checkpoint's file, without the extension.
+func checkpointFileName(checkpoint *Checkpoint) string {
 	// Use name if provided, otherwise use timestamp
 	name := checkpoint.CheckpointName
 	if name == "" {
 		name = checkpoint.CreatedAt.Format("20060102_150405")
 	}
 	// Sanitize name for filename
-	safe := sanitizeFilename(name)
-	return safe + ".json"
+	return sanitizeFilename(name)
 }
 
 func sanitizeFilename(name string) string {

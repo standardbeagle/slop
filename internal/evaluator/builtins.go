@@ -20,7 +20,11 @@ func (c *Context) RegisterBuiltins(registry BuiltinRegistry) {
 
 		// Regular function
 		if fn, ok := registry.GetAsValue(name); ok {
-			c.Globals.Set(name, fn)
+			if b, ok := fn.(*BuiltinValue); ok {
+				c.addBuiltin(name, b)
+			} else {
+				c.Globals.Set(name, fn)
+			}
 		}
 	}
 }

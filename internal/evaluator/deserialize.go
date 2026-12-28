@@ -663,6 +663,7 @@ func (d *Deserializer) DeserializeContext(sc *SerializedContext) (*Context, erro
 		Scope:    current,
 		Globals:  globals,
 		Services: d.services,
+		Builtins: make(map[string]*BuiltinValue, len(d.builtins)),
 		Limits:   limits,
 		TxLog:    txLog,
 		Emitted:  emitted,
@@ -687,7 +688,7 @@ func (d *Deserializer) DeserializeContext(sc *SerializedContext) (*Context, erro
 
 	// Register builtins in globals
 	for name, builtin := range d.builtins {
-		ctx.Globals.Set(name, builtin)
+		ctx.addBuiltin(name, builtin)
 	}
 
 	// Register services in globals
