@@ -202,6 +202,11 @@ func walkNodeSwitch(v Visitor, node Node) error {
 		if err := Walk(v, n.Iterable); err != nil {
 			return err
 		}
+		for _, m := range n.Modifiers {
+			if err := WalkOptional(v, m.Value); err != nil {
+				return err
+			}
+		}
 		return Walk(v, n.Body)
 
 	case *MatchStatement:
@@ -219,6 +224,11 @@ func walkNodeSwitch(v Visitor, node Node) error {
 		}
 		if err := Walk(v, n.Name); err != nil {
 			return err
+		}
+		for _, p := range n.Parameters {
+			if err := WalkOptional(v, p.Default); err != nil {
+				return err
+			}
 		}
 		return Walk(v, n.Body)
 
