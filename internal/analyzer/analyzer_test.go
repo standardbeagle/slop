@@ -28,6 +28,8 @@ func TestAnalyzeNoRecursion(t *testing.T) {
 		{"lambda shadows function", "def f():\n    return f -> f()", false, ""},
 		{"list variable shadows function", "def f():\n    return [f() for f in xs if f()]", false, ""},
 		{"map variable shadows function", "def f():\n    return {k: f() for k, f in xs}", false, ""},
+		{"match arm shadows function", "def f(x):\n    return match x:\n        f -> f()\n        _ -> 1", false, ""},
+		{"match subject precedes binding", "def f(x):\n    return match f(x):\n        f -> 1", true, "calls itself"},
 		{"iterable precedes binding", "def f():\n    return [f() for f in f()]", true, "calls itself"},
 		{
 			name: "function that calls itself in a comprehension",
