@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - After `slop resume`, a builtin or service under a second name (`biggest = max`) or handed to a function is still there, and of two functions with one name the right one runs. The method of a value kept in a variable (`up = "a".upper`) is refused when the checkpoint is saved; it was left out without a word.
 - A byte that is not UTF-8 no longer takes the two characters after it along.
 - A builtin the Go host registers is still there after a resume; it was undefined, and one under a second name stopped the resume.
+- A checkpoint never replaces another one. Two pauses within one second wrote the same file; the second is now `<time>_002.json`.
 
 ## [0.4.2] - 2026-12-26
 

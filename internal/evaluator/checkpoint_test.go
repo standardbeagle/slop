@@ -3,7 +3,7 @@ package evaluator
 import (
 	"os"
 	"path/filepath"
-	"strings"
+	"sync"
 	"testing"
 
 	"github.com/standardbeagle/slop/internal/ast"
@@ -321,68 +321,29 @@ func TestCheckpointDirectory(t *testing.T) {
 	assert.DirExists(t, tmpDir)
 }
 
-// TestWriteFileAtomic_ContentCorrect verifies that after a successful atomic
-// write the destination file contains exactly the expected data.
-func TestWriteFileAtomic_ContentCorrect(t *testing.T) {
-	tmpDir, err := os.MkdirTemp("", "atomic-write-*")
+// A folder holds nothing but the checkpoint after a save, and nothing at all
+// after one that failed.
+func TestWriteNewFile_LeavesNothingElse(t *testing.T) {
+	dir := t.TempDir()
+	path, err := writeNewFile(dir, "cp", []byte(`{"hello":"world"}`))
 	require.NoError(t, err)
-	defer os.RemoveAll(tmpDir)
-
-	dest := filepath.Join(tmpDir, "output.json")
-	payload := []byte(`{"hello":"world"}`)
-
-	err = writeFileAtomic(dest, payload, 0644)
+	got, err := os.ReadFile(path)
 	require.NoError(t, err)
-
-	got, err := os.ReadFile(dest)
+	assert.Equal(t, `{"hello":"world"}`, string(got))
+	entries, err := os.ReadDir(dir)
 	require.NoError(t, err)
-	assert.Equal(t, payload, got)
-}
+	assert.Len(t, entries, 1)
 
-// TestWriteFileAtomic_NoTempFileLeft confirms that no .tmp-checkpoint-* files
-// remain in the directory after a successful write.
-func TestWriteFileAtomic_NoTempFileLeft(t *testing.T) {
-	tmpDir, err := os.MkdirTemp("", "atomic-write-*")
-	require.NoError(t, err)
-	defer os.RemoveAll(tmpDir)
-
-	dest := filepath.Join(tmpDir, "cp.json")
-	err = writeFileAtomic(dest, []byte(`{}`), 0644)
-	require.NoError(t, err)
-
-	entries, err := os.ReadDir(tmpDir)
-	require.NoError(t, err)
-	for _, e := range entries {
-		assert.False(t, strings.HasPrefix(e.Name(), ".tmp-checkpoint-"),
-			"unexpected temp file left: %s", e.Name())
-	}
-}
-
-// TestWriteFileAtomic_TempFileCleanedOnError verifies that when the rename
-// would fail (destination dir does not exist) no temp file leaks into the
-// source directory.
-func TestWriteFileAtomic_TempFileCleanedOnError(t *testing.T) {
-	tmpDir, err := os.MkdirTemp("", "atomic-write-*")
-	require.NoError(t, err)
-	defer os.RemoveAll(tmpDir)
-
-	// Destination in a nonexistent sub-directory — Rename will fail.
-	dest := filepath.Join(tmpDir, "nonexistent", "cp.json")
-	err = writeFileAtomic(dest, []byte(`{}`), 0644)
+	_, err = writeNewFile(filepath.Join(dir, "nonexistent"), "cp", []byte(`{}`))
 	require.Error(t, err)
-
-	// Verify no temp file was left in tmpDir.
-	entries, err := os.ReadDir(tmpDir)
+	entries, err = os.ReadDir(dir)
 	require.NoError(t, err)
-	for _, e := range entries {
-		assert.False(t, strings.HasPrefix(e.Name(), ".tmp-checkpoint-"),
-			"temp file leaked: %s", e.Name())
-	}
+	assert.Len(t, entries, 1)
 }
 
-// TestCheckpointManager_AtomicWrite_ContentPreserved integrates the full
+// TestCheckpointManager_ContentPreserved integrates the full
 // save path and confirms the written JSON can be read back correctly.
-func TestCheckpointManager_AtomicWrite_ContentPreserved(t *testing.T) {
+func TestCheckpointManager_ContentPreserved(t *testing.T) {
 	tmpDir, err := os.MkdirTemp("", "atomic-cm-*")
 	require.NoError(t, err)
 	defer os.RemoveAll(tmpDir)
@@ -417,4 +378,66 @@ pause "atomic-test"`
 	val, ok := ctx.Scope.Get("val")
 	require.True(t, ok)
 	assert.Equal(t, int64(99), val.(*IntValue).Value)
+}
+
+// Checkpoints saved in the same second, or under one name, each keep their file,
+// and a listing shows them in the order they were saved.
+func TestSaveCheckpoint_ReplacesNothing(t *testing.T) {
+	const saves = 12
+	newManager := func(dir string) *CheckpointManager {
+		cm := NewCheckpointManager(dir)
+		cm.SetProgram(&ast.Program{}, "")
+		return cm
+	}
+	save := func(cm *CheckpointManager, i int, name string) (string, error) {
+		ctx := NewContext()
+		ctx.Scope.Set("i", &IntValue{Value: int64(i)})
+		return cm.SaveCheckpoint(ctx, Position{Line: i + 1}, name)
+	}
+
+	for name, checkpoint := range map[string]string{"by time": "", "by name": "same"} {
+		t.Run(name, func(t *testing.T) {
+			cm := newManager(t.TempDir())
+			paths := make([]string, saves)
+			for i := range paths {
+				var err error
+				paths[i], err = save(cm, i, checkpoint)
+				require.NoError(t, err)
+			}
+			for i, path := range paths {
+				_, ctx, err := cm.LoadCheckpoint(path, nil, nil)
+				require.NoError(t, err)
+				val, ok := ctx.Scope.Get("i")
+				require.True(t, ok)
+				assert.Equal(t, int64(i), val.(*IntValue).Value)
+			}
+			infos, err := cm.ListCheckpoints()
+			require.NoError(t, err)
+			require.Len(t, infos, saves)
+			for i, info := range infos {
+				assert.Equal(t, i+1, info.Line)
+			}
+		})
+	}
+
+	t.Run("side by side", func(t *testing.T) {
+		dir := t.TempDir()
+		var wg sync.WaitGroup
+		for i := range saves {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				_, err := save(newManager(dir), i, "same")
+				assert.NoError(t, err)
+			}()
+		}
+		wg.Wait()
+		infos, err := newManager(dir).ListCheckpoints()
+		require.NoError(t, err)
+		lines := map[int]bool{}
+		for _, info := range infos {
+			lines[info.Line] = true
+		}
+		assert.Len(t, lines, saves)
+	})
 }
