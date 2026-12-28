@@ -1,6 +1,7 @@
 package analyzer
 
 import (
+	"math"
 	"strings"
 	"testing"
 
@@ -18,6 +19,18 @@ func TestAnalyzeNoRecursion(t *testing.T) {
 		hasError bool
 		errorMsg string
 	}{
+		{"recursive list", "def f():\n    return [f()]", true, "calls itself"},
+		{"recursive map", "def f():\n    return {x: f()}", true, "calls itself"},
+		{"recursive set", "def f():\n    return {1, f()}", true, "calls itself"},
+		{"recursive slice", "def f():\n    return xs[1:f()]", true, "calls itself"},
+		{"recursive match", "def f():\n    match x:\n        _ -> f()", true, "calls itself"},
+		{"parameter shadows function", "def f(f):\n    return f()", false, ""},
+		{"lambda shadows function", "def f():\n    return f -> f()", false, ""},
+		{"list variable shadows function", "def f():\n    return [f() for f in xs if f()]", false, ""},
+		{"map variable shadows function", "def f():\n    return {k: f() for k, f in xs}", false, ""},
+		{"match arm shadows function", "def f(x):\n    return match x:\n        f -> f()\n        _ -> 1", false, ""},
+		{"match subject precedes binding", "def f(x):\n    return match f(x):\n        f -> 1", true, "calls itself"},
+		{"iterable precedes binding", "def f():\n    return [f() for f in f()]", true, "calls itself"},
 		{
 			name: "function that calls itself in a comprehension",
 			code: `
@@ -145,8 +158,48 @@ for i in range(10):
 		{
 			name:          "nested comprehensions with a service call",
 			code:          `[[api.get(x, y) for y in range(5)] for x in range(10)]`,
-			maxIterations: 50,
-			maxAPICalls:   1,
+			maxIterations: 60, // 10 + 10*5
+			maxAPICalls:   50, // 10*5
+		},
+		{
+			name: "return condition and iterable",
+			code: `
+def f():
+    if api.ready():
+        for x in api.items() with limit(2):
+            process(x)
+    return [llm.call(x) for x in range(3)]
+`,
+			maxIterations: 5, // 2 + 3
+			maxAPICalls:   2, // ready and items once each
+			maxLLMCalls:   3,
+		},
+		{
+			name: "earlier loop and empty inner loop",
+			code: `
+for i in range(7):
+    api.first()
+for x in range(10):
+    for y in range(5):
+        api.get(x, y)
+    for z in range(0):
+        llm.call(z)
+`,
+			maxIterations: 67, // 7 + 10 + 10*5
+			maxAPICalls:   57, // 7 + 10*5
+		},
+		{
+			name: "saturating counts",
+			code: `
+for i in range(4611686018427387904):
+    llm.call(i)
+    llm.call(i)
+    for j in range(2):
+        api.get(j)
+`,
+			maxIterations: math.MaxInt64,
+			maxLLMCalls:   math.MaxInt64,
+			maxAPICalls:   math.MaxInt64,
 		},
 		{
 			name: "loop with limit modifier",
@@ -165,7 +218,7 @@ for i in range(5):
     result = llm.call(prompt: "test", schema: {answer: "string"})
 `,
 			maxIterations: 5,
-			maxLLMCalls:   1,
+			maxLLMCalls:   5, // 5 rounds, one call each
 			maxAPICalls:   0,
 		},
 		{
@@ -302,6 +355,10 @@ func TestExtractLimit(t *testing.T) {
 		code          string
 		expectedLimit int64
 	}{
+		{"descending", "for i in range(10, 0, -1):\n    x = i", 10},
+		{"uneven step", "for i in range(-2, 8, 3):\n    x = i", 4}, // -2, 1, 4, 7
+		{"empty ascending", "for i in range(8, 2):\n    x = i", 0},
+		{"empty descending", "for i in range(2, 8, -2):\n    x = i", 0},
 		{
 			name:          "range with literal",
 			code:          "for i in range(25):\n    x = i",
