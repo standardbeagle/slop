@@ -115,8 +115,8 @@ func (a *Analyzer) checkTermination(program *ast.Program) {
 	}
 }
 
-// children separates once-evaluated children from repeated children and their bindings.
-func children(node ast.Node, visit func(ast.Node), loop func(int64, *ast.Identifier, *ast.Identifier, ...ast.Node)) {
+// children passes each child evaluated once to visit and each repeated one to loop, with the names bound for it.
+func children(node ast.Node, visit func(ast.Node, ...*ast.Identifier), loop func(int64, *ast.Identifier, *ast.Identifier, ...ast.Node)) {
 	var statements []ast.Statement
 	var expressions []ast.Expression
 	var named map[string]ast.Expression
@@ -221,9 +221,11 @@ func children(node ast.Node, visit func(ast.Node), loop func(int64, *ast.Identif
 		visit(expr)
 	}
 	for _, arm := range arms {
+		// A bare name as pattern takes the subject's value; nil for any other pattern.
+		name, _ := arm.Pattern.(*ast.Identifier)
 		visit(arm.Pattern)
-		visit(arm.Guard)
-		visit(arm.Body)
+		visit(arm.Guard, name)
+		visit(arm.Body, name)
 	}
 }
 
@@ -240,7 +242,7 @@ func boundsFor(node ast.Node) BoundsInfo {
 			}
 		}
 	}
-	children(node, func(child ast.Node) {
+	children(node, func(child ast.Node, _ ...*ast.Identifier) {
 		total.add(boundsFor(child), 1)
 	}, func(rounds int64, _, _ *ast.Identifier, body ...ast.Node) {
 		perRound := BoundsInfo{MaxIterations: 1}
@@ -298,8 +300,8 @@ func buildCallGraph(functions map[string]*ast.DefStatement) map[string][]string 
 					}
 				}
 			}
-			children(node, func(child ast.Node) {
-				visit(child, bound)
+			children(node, func(child ast.Node, names ...*ast.Identifier) {
+				visit(child, append(bound, names...))
 			}, func(_ int64, first, second *ast.Identifier, body ...ast.Node) {
 				local := append(bound, first, second)
 				for _, child := range body {
