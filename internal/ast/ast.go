@@ -294,6 +294,13 @@ func (fs *ForStatement) WalkNode(v Visitor) error {
 	if err := Walk(v, fs.Iterable); err != nil {
 		return err
 	}
+	for _, m := range fs.Modifiers {
+		if m.Value != nil {
+			if err := Walk(v, m.Value); err != nil {
+				return err
+			}
+		}
+	}
 	if err := Walk(v, fs.Body); err != nil {
 		return err
 	}
@@ -419,6 +426,13 @@ func (ds *DefStatement) WalkNode(v Visitor) error {
 	}
 	if err := Walk(v, ds.Name); err != nil {
 		return err
+	}
+	for _, p := range ds.Parameters {
+		if p.Default != nil {
+			if err := Walk(v, p.Default); err != nil {
+				return err
+			}
+		}
 	}
 	if err := Walk(v, ds.Body); err != nil {
 		return err

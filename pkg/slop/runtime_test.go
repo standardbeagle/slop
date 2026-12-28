@@ -906,6 +906,86 @@ func TestParsedMapSurvivesACheckpoint(t *testing.T) {
 	assert.Equal(t, "{a: 1}", result.String())
 }
 
+// resumeFresh resumes in a new runtime, as the CLI does.
+func resumeFresh(t *testing.T, dir, src, checkpoint string) (Value, string, error) {
+	t.Helper()
+	rt := NewRuntime()
+	rt.SetCheckpointDir(dir)
+	program, err := rt.Parse(src)
+	require.NoError(t, err)
+	rt.SetCurrentProgram(program, src)
+	return rt.ResumeFromCheckpoint(checkpoint)
+}
+
+// A function in a variable works after one pause and after two, wherever in the
+// script it was made.
+func TestFunctionsSurviveCheckpoints(t *testing.T) {
+	for name, code := range map[string]string{
+		"argument":                  "keep(x -> x + 1)",
+		"named argument":            "keep(v: x -> x + 1)",
+		"pipeline":                  "1 | max(keep(x -> x + 1))",
+		"match":                     "match 1:\n    1 -> keep(x -> x + 1)",
+		"set":                       "s = {keep(x -> x + 1), 2}",
+		"slice":                     "s = [1, 2][0:keep(x -> x + 1)]",
+		"emit":                      "emit(keep(x -> x + 1))",
+		"emitted by name":           "emit(n: keep(x -> x + 1))",
+		"list comprehension":        "s = [keep(x -> x + n) for n in [1]]",
+		"map comprehension":         "s = {n: keep(x -> x + 1) for n in [\"a\"]}",
+		"default value":             "def d(v = keep(x -> x + 1)):\n    return v\nd()",
+		"loop limit":                "for n in [1] with limit(keep(x -> x + 1)):\n    s = n",
+		"loop variable":             "for n in [1]:\n    keep(x -> x + n)",
+		"returned lambda":           "def add(n):\n    return x -> x + n\nkeep(add(1))",
+		"returned function":         "def add(n):\n    def inner(x):\n        return x + n\n    return inner\nkeep(add(1))",
+		"builtin it was given":      "def pick(f):\n    return x -> f(x, 42)\nkeep(pick(max))",
+		"builtin by a new name":     "biggest = max\nkeep(x -> biggest(x, 42))",
+		"builtin by its own name":   "def pick(max):\n    return x -> max(x, 42)\nkeep(pick(max))\nmax = 1",
+		"one name, three functions": "def mul(n):\n    def inner(x):\n        return x * n\n    return inner\ndef add(n):\n    def inner(x):\n        return x + n\n    return inner\nkeep(add(1))\ndef inner(x):\n    return x",
+		"lambda in a lambda":        "add = n -> (x -> x + n)\nkeep(add(1))",
+	} {
+		t.Run(name, func(t *testing.T) {
+			src := "fs = []\ndef keep(v):\n    fs.append(v)\n    return 1\n" + code +
+				"\npause \"a\"\nfirst = fs[0](41)\npause \"b\"\n[first, fs[0](41)]\n"
+			dir := t.TempDir()
+			rt := NewRuntime()
+			rt.SetCheckpointDir(dir)
+			_, path, err := rt.ExecuteWithCheckpoints(src)
+			require.NoError(t, err)
+			require.NotEmpty(t, path)
+
+			_, path, err = resumeFresh(t, dir, src, path)
+			require.NoError(t, err)
+			require.NotEmpty(t, path)
+
+			result, path, err := resumeFresh(t, dir, src, path)
+			require.NoError(t, err)
+			require.Empty(t, path)
+			assert.Equal(t, "[42, 42]", result.String())
+		})
+	}
+}
+
+// A lambda that is not where the checkpoint says is an error at resume, not a
+// lambda without a body.
+func TestResumeNamesALambdaItCannotFind(t *testing.T) {
+	src := "f = x -> x + 1\npause \"p\"\nf(1)\n"
+	dir := t.TempDir()
+	rt := NewRuntime()
+	rt.SetCheckpointDir(dir)
+	_, path, err := rt.ExecuteWithCheckpoints(src)
+	require.NoError(t, err)
+
+	_, _, err = resumeFresh(t, dir, "# a new line\n"+src, path)
+	require.ErrorContains(t, err, "no lambda (x) at line 1, column 7")
+}
+
+// The method of a value would come back as the builtin of the same name.
+func TestCheckpointRefusesMethodValues(t *testing.T) {
+	rt := NewRuntime()
+	rt.SetCheckpointDir(t.TempDir())
+	_, _, err := rt.ExecuteWithCheckpoints("up = \"a\".upper\npause \"p\"\nup()\n")
+	require.ErrorContains(t, err, `method "upper"`)
+}
+
 // Go code may fill Pairs and leave Order out.
 func TestMapWithoutOrderIsNotEmpty(t *testing.T) {
 	m := &evaluator.MapValue{Pairs: map[string]evaluator.Value{

@@ -170,6 +170,7 @@ type ServiceRef struct {
 // Serializer handles serialization of execution state.
 type Serializer struct {
 	scopeIDs          map[*Scope]string
+	scopes            []*Scope // every scope that has an ID, in the order of the IDs
 	nextID            int
 	program           *ast.Program // Original AST for function/lambda position lookup
 	visitedCollections map[interface{}]bool // pointer-identity cycle guard for collections
@@ -227,6 +228,9 @@ func (s *Serializer) SerializeValue(v Value) (*SerializedValue, error) {
 		return s.serializeLambda(val)
 
 	case *BuiltinValue:
+		if val.IsMethod {
+			return nil, fmt.Errorf("checkpoint does not support the method %q of a value; use a lambda that calls it", val.Name)
+		}
 		data, _ := json.Marshal(val.Name)
 		return &SerializedValue{Type: "builtin", Data: data}, nil
 
@@ -417,6 +421,7 @@ func (s *Serializer) getScopeID(scope *Scope) string {
 	s.nextID++
 	id := fmt.Sprintf("scope_%d", s.nextID)
 	s.scopeIDs[scope] = id
+	s.scopes = append(s.scopes, scope)
 	return id
 }
 
@@ -437,12 +442,15 @@ func (s *Serializer) SerializeScope(scope *Scope, isGlobal bool) (*SerializedSco
 	}
 
 	for name, val := range scope.store {
-		// Skip builtins and services in serialization (they're restored on load)
-		if _, ok := val.(*BuiltinValue); ok {
-			continue
-		}
-		if _, ok := val.(*ServiceValue); ok {
-			continue
+		// The builtins and services under their own names in the global scope
+		// are registered again on load.
+		if isGlobal {
+			if b, ok := val.(*BuiltinValue); ok && b.Name == name && !b.IsMethod {
+				continue
+			}
+			if svc, ok := val.(*ServiceValue); ok && svc.Name == name {
+				continue
+			}
 		}
 
 		ser, err := s.SerializeValue(val)
@@ -483,6 +491,27 @@ func (s *Serializer) SerializeScopeChain(current *Scope, globals *Scope) ([]*Ser
 
 	currentID := s.getScopeID(current)
 	return scopes, currentID, nil
+}
+
+// serializeClosureScopes serializes the scopes that functions and lambdas refer
+// to and that are not in saved yet, such as the one a returned lambda was made in.
+func (s *Serializer) serializeClosureScopes(saved []*SerializedScope) ([]*SerializedScope, error) {
+	done := make(map[string]bool, len(saved))
+	for _, ss := range saved {
+		done[ss.ID] = true
+	}
+	// Serializing a scope can add more to s.scopes.
+	for i := 0; i < len(s.scopes); i++ {
+		if done[s.scopeIDs[s.scopes[i]]] {
+			continue
+		}
+		ss, err := s.SerializeScope(s.scopes[i], false)
+		if err != nil {
+			return nil, err
+		}
+		saved = append(saved, ss)
+	}
+	return saved, nil
 }
 
 // SerializeLimits converts ExecutionLimits to SerializedLimits.
@@ -634,6 +663,11 @@ func (s *Serializer) SerializeContext(ctx *Context) (*SerializedContext, error) 
 			return nil, fmt.Errorf("serializing emitted value %d: %w", i, err)
 		}
 		emitted[i] = ser
+	}
+
+	// Last, when every value that can hold a function has been serialized
+	if scopes, err = s.serializeClosureScopes(scopes); err != nil {
+		return nil, fmt.Errorf("serializing closure scopes: %w", err)
 	}
 
 	return &SerializedContext{

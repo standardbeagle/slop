@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math"
 	"strconv"
+	"strings"
 
 	"github.com/standardbeagle/slop/internal/ast"
 )
@@ -27,7 +28,7 @@ type Deserializer struct {
 	program       *ast.Program
 	builtins      map[string]*BuiltinValue
 	services      map[string]Service
-	funcDefs      map[string]*ast.DefStatement      // Function definitions by name
+	funcDefs      map[string][]*ast.DefStatement    // Function definitions by name
 	lambdaExprs   map[string]*ast.LambdaExpression  // Lambda expressions by position key
 }
 
@@ -38,120 +39,32 @@ func NewDeserializer(program *ast.Program, builtins map[string]*BuiltinValue, se
 		program:     program,
 		builtins:    builtins,
 		services:    services,
-		funcDefs:    make(map[string]*ast.DefStatement),
+		funcDefs:    make(map[string][]*ast.DefStatement),
 		lambdaExprs: make(map[string]*ast.LambdaExpression),
 	}
 
 	// Index function definitions from AST
 	if program != nil {
-		d.indexAST(program)
+		_ = ast.Walk(&definitionIndex{d: d}, program) // its methods never fail
 	}
 
 	return d
 }
 
-// indexAST walks the AST and indexes function/lambda definitions.
-func (d *Deserializer) indexAST(program *ast.Program) {
-	for _, stmt := range program.Statements {
-		d.indexStatement(stmt)
-	}
+// definitionIndex notes every function and lambda of a program on a walk over it.
+type definitionIndex struct {
+	ast.BaseVisitor
+	d *Deserializer
 }
 
-func (d *Deserializer) indexStatement(stmt ast.Statement) {
-	switch s := stmt.(type) {
-	case *ast.DefStatement:
-		d.funcDefs[s.Name.Value] = s
-		// Index statements within function body
-		if s.Body != nil {
-			for _, bodyStmt := range s.Body.Statements {
-				d.indexStatement(bodyStmt)
-			}
-		}
-	case *ast.ExpressionStatement:
-		d.indexExpression(s.Expression)
-	case *ast.AssignStatement:
-		d.indexExpression(s.Value)
-	case *ast.IfStatement:
-		d.indexExpression(s.Condition)
-		if s.Consequence != nil {
-			for _, bodyStmt := range s.Consequence.Statements {
-				d.indexStatement(bodyStmt)
-			}
-		}
-		if s.Alternative != nil {
-			// Alternative can be IfStatement (elif) or Block (else)
-			d.indexStatement(s.Alternative)
-		}
-	case *ast.Block:
-		for _, bodyStmt := range s.Statements {
-			d.indexStatement(bodyStmt)
-		}
-	case *ast.ForStatement:
-		d.indexExpression(s.Iterable)
-		if s.Body != nil {
-			for _, bodyStmt := range s.Body.Statements {
-				d.indexStatement(bodyStmt)
-			}
-		}
-	case *ast.TryStatement:
-		if s.Body != nil {
-			for _, bodyStmt := range s.Body.Statements {
-				d.indexStatement(bodyStmt)
-			}
-		}
-		for _, catch := range s.Catches {
-			if catch.Body != nil {
-				for _, bodyStmt := range catch.Body.Statements {
-					d.indexStatement(bodyStmt)
-				}
-			}
-		}
-	case *ast.ReturnStatement:
-		if s.Value != nil {
-			d.indexExpression(s.Value)
-		}
-	}
+func (x *definitionIndex) VisitDefStatement(s *ast.DefStatement) error {
+	x.d.funcDefs[s.Name.Value] = append(x.d.funcDefs[s.Name.Value], s)
+	return nil
 }
 
-func (d *Deserializer) indexExpression(expr ast.Expression) {
-	if expr == nil {
-		return
-	}
-	switch e := expr.(type) {
-	case *ast.LambdaExpression:
-		key := fmt.Sprintf("%d:%d", e.Token.Line, e.Token.Column)
-		d.lambdaExprs[key] = e
-		d.indexExpression(e.Body)
-	case *ast.CallExpression:
-		d.indexExpression(e.Function)
-		for _, arg := range e.Arguments {
-			d.indexExpression(arg)
-		}
-	case *ast.IndexExpression:
-		d.indexExpression(e.Left)
-		d.indexExpression(e.Index)
-	case *ast.MemberExpression:
-		d.indexExpression(e.Object)
-	case *ast.InfixExpression:
-		d.indexExpression(e.Left)
-		d.indexExpression(e.Right)
-	case *ast.PrefixExpression:
-		d.indexExpression(e.Right)
-	case *ast.TernaryExpression:
-		d.indexExpression(e.Condition)
-		d.indexExpression(e.Consequence)
-		d.indexExpression(e.Alternative)
-	case *ast.ListLiteral:
-		for _, elem := range e.Elements {
-			d.indexExpression(elem)
-		}
-	case *ast.MapLiteral:
-		// MapLiteral.Pairs is map[Expression]Expression
-		for k, v := range e.Pairs {
-			d.indexExpression(k)
-			d.indexExpression(v)
-		}
-	}
+func (x *definitionIndex) VisitLambdaExpression(e *ast.LambdaExpression) error {
+	x.d.lambdaExprs[fmt.Sprintf("%d:%d", e.Token.Line, e.Token.Column)] = e
+	return nil
 }
 
 // DeserializeValue converts a SerializedValue back to a Value.
@@ -324,9 +237,9 @@ func (d *Deserializer) deserializeFunction(data json.RawMessage) (*FunctionValue
 	}
 
 	// Look up function definition in AST
-	defStmt, ok := d.funcDefs[ref.Name]
-	if !ok {
-		return nil, fmt.Errorf("function definition not found: %s", ref.Name)
+	defStmt, err := d.functionAt(ref)
+	if err != nil {
+		return nil, err
 	}
 
 	f := &FunctionValue{
@@ -335,14 +248,31 @@ func (d *Deserializer) deserializeFunction(data json.RawMessage) (*FunctionValue
 		Body:       defStmt.Body,
 	}
 
-	// Restore closure scope reference
-	if ref.ClosureScopeID != nil {
-		if scope, ok := d.scopes[*ref.ClosureScopeID]; ok {
-			f.Env = scope
+	if f.Env, err = d.closureScope(ref.ClosureScopeID); err != nil {
+		return nil, fmt.Errorf("function %s: %w", ref.Name, err)
+	}
+	return f, nil
+}
+
+// functionAt finds the definition a checkpoint names. The position decides only
+// between several of one name, so a script may be changed above a function.
+func (d *Deserializer) functionAt(ref FunctionRef) (*ast.DefStatement, error) {
+	defs := d.funcDefs[ref.Name]
+	switch {
+	case len(defs) == 0:
+		return nil, fmt.Errorf("function definition not found: %s", ref.Name)
+	case len(defs) == 1:
+		return defs[0], nil
+	case ref.Position == nil:
+		return nil, fmt.Errorf("the script defines the function %s %d times, and the checkpoint does not say which one it means", ref.Name, len(defs))
+	}
+	// Two bodies never start on one line, so the line is enough.
+	for _, def := range defs {
+		if def.Body.Pos.Line == ref.Position.Line {
+			return def, nil
 		}
 	}
-
-	return f, nil
+	return nil, fmt.Errorf("the script defines the function %s %d times, but not at line %d", ref.Name, len(defs), ref.Position.Line)
 }
 
 // lambdaAt finds the lambda a checkpoint names by its position. Up to version
@@ -361,32 +291,36 @@ func (d *Deserializer) deserializeLambda(data json.RawMessage) (*LambdaValue, er
 		return nil, fmt.Errorf("deserializing lambda ref: %w", err)
 	}
 
-	// Try to look up lambda in AST by position
-	var lambdaExpr *ast.LambdaExpression
-	if ref.Position != nil {
-		lambdaExpr = d.lambdaAt(*ref.Position)
+	if ref.Position == nil {
+		return nil, fmt.Errorf("the checkpoint does not say where the lambda (%s) is in the script", strings.Join(ref.ParameterNames, ", "))
 	}
-
-	l := &LambdaValue{}
-
-	if lambdaExpr != nil {
-		l.Parameters = lambdaExpr.Parameters
-		l.Body = lambdaExpr.Body
-	} else {
-		// Create placeholder parameters from names
-		for _, name := range ref.ParameterNames {
-			l.Parameters = append(l.Parameters, &ast.Identifier{Value: name})
-		}
+	expr := d.lambdaAt(*ref.Position)
+	if expr == nil {
+		return nil, fmt.Errorf("no lambda (%s) at line %d, column %d of the script", strings.Join(ref.ParameterNames, ", "), ref.Position.Line, ref.Position.Column)
 	}
-
-	// Restore closure scope reference
-	if ref.ClosureScopeID != nil {
-		if scope, ok := d.scopes[*ref.ClosureScopeID]; ok {
-			l.Env = scope
-		}
+	env, err := d.closureScope(ref.ClosureScopeID)
+	if err != nil {
+		return nil, fmt.Errorf("lambda at line %d: %w", expr.Token.Line, err)
 	}
+	return &LambdaValue{
+		Parameters:  expr.Parameters,
+		Body:        expr.Body,
+		Env:         env,
+		TokenLine:   expr.Token.Line,
+		TokenColumn: expr.Token.Column,
+	}, nil
+}
 
-	return l, nil
+// closureScope finds the scope a function or lambda was made in.
+func (d *Deserializer) closureScope(id *string) (*Scope, error) {
+	if id == nil {
+		return nil, nil
+	}
+	scope, ok := d.scopes[*id]
+	if !ok {
+		return nil, fmt.Errorf("the checkpoint does not hold the variables it was made with (%s)", *id)
+	}
+	return scope, nil
 }
 
 func (d *Deserializer) deserializeError(data json.RawMessage) (*SlopError, error) {
@@ -492,38 +426,26 @@ func (d *Deserializer) deserializeIterator(data json.RawMessage) (*IteratorValue
 	return iter, nil
 }
 
-// DeserializeScope converts a SerializedScope back to a Scope.
-func (d *Deserializer) DeserializeScope(ss *SerializedScope) (*Scope, error) {
-	// Check if already deserialized
-	if scope, ok := d.scopes[ss.ID]; ok {
-		return scope, nil
-	}
-
-	scope := NewScope()
-	d.scopes[ss.ID] = scope
-
-	// Deserialize variables
-	for name, sv := range ss.Variables {
-		val, err := d.DeserializeValue(sv)
-		if err != nil {
-			return nil, fmt.Errorf("deserializing variable %q: %w", name, err)
-		}
-		scope.Set(name, val)
-	}
-
-	return scope, nil
-}
-
-// DeserializeScopeChain reconstructs the scope chain.
+// DeserializeScopeChain reconstructs the scopes and their parents.
 func (d *Deserializer) DeserializeScopeChain(scopes []*SerializedScope, currentID string) (*Scope, *Scope, error) {
-	// First pass: create all scopes
+	// A function can stand in one scope and be made in any other, so all scopes
+	// exist before the first variable is read.
 	for _, ss := range scopes {
-		if _, err := d.DeserializeScope(ss); err != nil {
-			return nil, nil, err
+		d.scopes[ss.ID] = NewScope()
+	}
+
+	for _, ss := range scopes {
+		scope := d.scopes[ss.ID]
+		for name, sv := range ss.Variables {
+			val, err := d.DeserializeValue(sv)
+			if err != nil {
+				return nil, nil, fmt.Errorf("deserializing variable %q: %w", name, err)
+			}
+			scope.Set(name, val)
 		}
 	}
 
-	// Second pass: link parent relationships
+	// Link parent relationships
 	var globals *Scope
 	for _, ss := range scopes {
 		scope := d.scopes[ss.ID]

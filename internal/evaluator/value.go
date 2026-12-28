@@ -204,8 +204,9 @@ type BuiltinFunction func(args []Value, kwargs map[string]Value) (Value, error)
 
 // BuiltinValue represents a built-in function.
 type BuiltinValue struct {
-	Name string
-	Fn   BuiltinFunction
+	Name     string
+	Fn       BuiltinFunction
+	IsMethod bool // belongs to one value, as in "text".upper
 }
 
 func (b *BuiltinValue) Type() string   { return "builtin" }
