@@ -243,21 +243,10 @@ func (r *Runtime) ResumeFromCheckpoint(checkpointPath string) (Value, string, er
 		r.SetCheckpointDir(r.checkpointDir)
 	}
 
-	// Get builtins and services for restoration.
-	// Resumed scripts must see the same builtins as the original run;
-	// an empty map would leave names like json_stringify undefined.
-	builtins := make(map[string]*evaluator.BuiltinValue)
-	for _, name := range r.registry.Names() {
-		if val, ok := r.registry.GetAsValue(name); ok {
-			if bv, ok := val.(*evaluator.BuiltinValue); ok {
-				builtins[name] = bv
-			}
-		}
-	}
-	services := r.evaluator.Context().Services
-
-	// Resume execution
-	return r.resumable.ResumeFromCheckpoint(checkpointPath, builtins, services)
+	// Resumed scripts must see the same builtins and services as the original
+	// run, those the host registered included.
+	ctx := r.evaluator.Context()
+	return r.resumable.ResumeFromCheckpoint(checkpointPath, ctx.Builtins, ctx.Services)
 }
 
 // ListCheckpoints returns all checkpoints in the checkpoint directory.

@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A lambda or function in a variable works after `slop resume` wherever it was made. It came back without its body when it was written as a `key: value` argument or in a pipeline, `match`, set, `emit`, comprehension or default value, and always after a second pause; one made inside a function or a loop came back without the variables it was made with. What cannot be restored, for example because the script in the checkpoint was changed above the lambda, is now an error at resume.
 - After `slop resume`, a builtin or service under a second name (`biggest = max`) or handed to a function is still there, and of two functions with one name the right one runs. The method of a value kept in a variable (`up = "a".upper`) is refused when the checkpoint is saved; it was left out without a word.
 - A byte that is not UTF-8 no longer takes the two characters after it along.
+- A builtin the Go host registers is still there after a resume; it was undefined, and one under a second name stopped the resume.
 
 ## [0.4.2] - 2026-12-26
 

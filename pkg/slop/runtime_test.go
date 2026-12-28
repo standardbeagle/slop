@@ -2,6 +2,7 @@ package slop
 
 import (
 	"context"
+	"fmt"
 	"sync"
 	"testing"
 	"time"
@@ -1215,4 +1216,51 @@ func TestSortByKey(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, 5, calls)
 	})
+}
+
+// A builtin the host registers is there after each resume, in the runtime that
+// paused and in a new one, under its own name and under a second one.
+func TestHostBuiltinsSurviveCheckpoints(t *testing.T) {
+	src := "again = double\npause(\"one\")\na = double(1)\npause(\"two\")\n[a, double(2), again(3)]\n"
+	double := func(args []evaluator.Value, _ map[string]evaluator.Value) (evaluator.Value, error) {
+		return &evaluator.IntValue{Value: 2 * args[0].(*evaluator.IntValue).Value}, nil
+	}
+	register := map[string]func() *Runtime{
+		"on the runtime": func() *Runtime {
+			rt := NewRuntime()
+			rt.RegisterBuiltin("double", double)
+			return rt
+		},
+		"on its context": func() *Runtime {
+			ctx := evaluator.NewContext()
+			ctx.RegisterBuiltin("double", double)
+			return NewRuntimeWithContext(ctx)
+		},
+	}
+	for name, newRuntime := range register {
+		for _, fresh := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s, new runtime %v", name, fresh), func(t *testing.T) {
+				dir := t.TempDir()
+				rt := newRuntime()
+				rt.SetCheckpointDir(dir)
+				_, path, err := rt.ExecuteWithCheckpoints(src)
+				require.NoError(t, err)
+
+				var result Value
+				for pauses := 1; path != ""; pauses++ {
+					require.LessOrEqual(t, pauses, 2)
+					if fresh {
+						rt = newRuntime()
+						rt.SetCheckpointDir(dir)
+						program, err := rt.Parse(src)
+						require.NoError(t, err)
+						rt.SetCurrentProgram(program, src)
+					}
+					result, path, err = rt.ResumeFromCheckpoint(path)
+					require.NoError(t, err)
+				}
+				assert.Equal(t, "[2, 4, 6]", result.String())
+			})
+		}
+	}
 }

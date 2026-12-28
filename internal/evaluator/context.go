@@ -135,6 +135,10 @@ type Context struct {
 	// Registered services
 	Services map[string]Service
 
+	// Registered built-in functions, those of the host included. A resume
+	// takes them from here, whatever a script has since stored in a scope.
+	Builtins map[string]*BuiltinValue
+
 	// Execution limits
 	Limits *ExecutionLimits
 
@@ -440,6 +444,7 @@ func NewContext() *Context {
 		Scope:    NewEnclosedScope(globals),
 		Globals:  globals,
 		Services: make(map[string]Service),
+		Builtins: make(map[string]*BuiltinValue),
 		Limits:   &ExecutionLimits{},
 		TxLog:    NewTransactionLog(),
 		Emitted:  []Value{},
@@ -479,7 +484,12 @@ func (c *Context) GetService(name string) (Service, bool) {
 
 // RegisterBuiltin registers a built-in function.
 func (c *Context) RegisterBuiltin(name string, fn BuiltinFunction) {
-	c.Globals.Set(name, &BuiltinValue{Name: name, Fn: fn})
+	c.addBuiltin(name, &BuiltinValue{Name: name, Fn: fn})
+}
+
+func (c *Context) addBuiltin(name string, builtin *BuiltinValue) {
+	c.Builtins[name] = builtin
+	c.Globals.Set(name, builtin)
 }
 
 // Emit records an emitted value. Safe for concurrent goroutines.
