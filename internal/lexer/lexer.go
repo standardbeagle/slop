@@ -76,14 +76,14 @@ func New(input string) *Lexer {
 }
 
 func (l *Lexer) readChar() {
+	size := 0
 	if l.readPos >= len(l.input) {
 		l.ch = 0
 	} else {
-		l.ch, _ = utf8.DecodeRuneInString(l.input[l.readPos:])
+		l.ch, size = utf8.DecodeRuneInString(l.input[l.readPos:])
 	}
 	l.pos = l.readPos
 	if l.ch != 0 {
-		size := utf8.RuneLen(l.ch)
 		l.readPos += size
 	}
 	l.column++
