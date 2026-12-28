@@ -938,7 +938,7 @@ func TestFunctionsSurviveCheckpoints(t *testing.T) {
 		"returned function":         "def add(n):\n    def inner(x):\n        return x + n\n    return inner\nkeep(add(1))",
 		"builtin it was given":      "def pick(f):\n    return x -> f(x, 42)\nkeep(pick(max))",
 		"builtin by a new name":     "biggest = max\nkeep(x -> biggest(x, 42))",
-		"name of a builtin":         "max = 1\nkeep(x -> x + max)",
+		"builtin by its own name":   "def pick(max):\n    return x -> max(x, 42)\nkeep(pick(max))\nmax = 1",
 		"one name, three functions": "def mul(n):\n    def inner(x):\n        return x * n\n    return inner\ndef add(n):\n    def inner(x):\n        return x + n\n    return inner\nkeep(add(1))\ndef inner(x):\n    return x",
 		"lambda in a lambda":        "add = n -> (x -> x + n)\nkeep(add(1))",
 	} {

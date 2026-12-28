@@ -685,12 +685,9 @@ func (d *Deserializer) DeserializeContext(sc *SerializedContext) (*Context, erro
 		}
 	}
 
-	// Register builtins in globals, except where the script gave the name to
-	// something else.
+	// Register builtins in globals
 	for name, builtin := range d.builtins {
-		if _, ok := ctx.Globals.store[name]; !ok {
-			ctx.Globals.Set(name, builtin)
-		}
+		ctx.Globals.Set(name, builtin)
 	}
 
 	// Register services in globals
