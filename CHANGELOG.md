@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-29
+
 ### Fixed
 
 - A script can resume inside a builtin of the host that loads a list or map for its function, such as one that updates a stored value. It was refused, as the list or map is a new one each time.
