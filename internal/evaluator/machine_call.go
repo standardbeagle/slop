@@ -26,6 +26,7 @@ type machineCall struct {
 type callback struct {
 	fn     Value
 	args   []Value
+	asked  []Value // args as they were, if fn could have changed them since
 	result Value
 }
 
@@ -346,6 +347,7 @@ func (m *Machine) advance(f *machineFrame) {
 		m.done(result, err)
 		return
 	}
+	cb.asked = c.works.keep(cb.args)
 	c.journal = append(c.journal, cb)
 	f.phase = callCallback
 	// The builtins belong to the runtime, so what they call runs as if called from
@@ -384,7 +386,7 @@ func (m *Machine) replay(c *machineCall) error {
 	run := m.startBuiltin(fn, c.args, c.kwargs)
 	cb, ok := m.turn(run)
 	for i, was := range c.journal {
-		if !ok || !sameValues(cb.args, was.args) {
+		if !ok || !sameCall(cb.args, was) {
 			run.stop()
 			return fmt.Errorf("cannot go on inside %s(): it does not make the same calls again", fn.Name)
 		}
@@ -396,6 +398,75 @@ func (m *Machine) replay(c *machineCall) error {
 	}
 	c.running = run
 	return nil
+}
+
+// sameCall reports whether args are those of the call before. A builtin that loads
+// something for its function, as one of the host may, makes a new list or map of it
+// each time, so these need only be equal.
+func sameCall(args []Value, was callback) bool {
+	before := was.asked
+	if before == nil {
+		before = was.args
+	}
+	if len(args) != len(before) {
+		return false
+	}
+	for i := range args {
+		if args[i] == before[i] {
+			continue
+		}
+		if args[i] == nil || before[i] == nil || args[i].Type() != before[i].Type() || !Equal(args[i], before[i]) {
+			return false
+		}
+	}
+	return true
+}
+
+// keep copies args with the lists, maps and sets that are not in c, which nobody
+// else watches. It returns nil if there are none.
+func (c contents) keep(args []Value) []Value {
+	copies := map[Value]Value{}
+	var copied func(v Value) Value
+	copied = func(v Value) Value {
+		if _, watched := c[v]; watched {
+			return v
+		}
+		if made, ok := copies[v]; ok {
+			return made
+		}
+		switch v := v.(type) {
+		case *ListValue:
+			made := &ListValue{Elements: make([]Value, len(v.Elements))}
+			copies[v] = made
+			for i, item := range v.Elements {
+				made.Elements[i] = copied(item)
+			}
+			return made
+		case *MapValue:
+			made := NewMapValue()
+			copies[v] = made
+			for _, k := range v.Keys() {
+				made.Set(k, copied(v.Pairs[k]))
+			}
+			return made
+		case *SetValue:
+			made := &SetValue{Elements: make(map[string]Value, len(v.Elements))}
+			copies[v] = made
+			for k, item := range v.Elements {
+				made.Elements[k] = copied(item)
+			}
+			return made
+		}
+		return v
+	}
+	kept := make([]Value, len(args))
+	for i, v := range args {
+		kept[i] = copied(v)
+	}
+	if len(copies) == 0 {
+		return nil
+	}
+	return kept
 }
 
 func sameValues(a, b []Value) bool {

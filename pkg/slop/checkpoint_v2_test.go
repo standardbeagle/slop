@@ -939,3 +939,40 @@ func TestInspect_LineOfEachCaller(t *testing.T) {
 	}
 	assert.Equal(t, []string{"f:2", "g:5", ":7"}, at)
 }
+
+// A builtin that loads a value, lets a function change it and saves the result.
+func TestResume_InsideAnUpdateOfAStoredValue(t *testing.T) {
+	stored := map[string]any{"n": int64(1), "list": []any{"a"}}
+	runtime := func() *Runtime {
+		rt := NewRuntime()
+		b, _ := rt.Context().Globals.Get("map")
+		call := b.(*evaluator.BuiltinValue).Fn
+		rt.RegisterBuiltin("update", func(args []Value, _ map[string]Value) (Value, error) {
+			r, err := call([]Value{NewListValue([]Value{GoToValue(stored)}), args[0]}, nil)
+			if err != nil {
+				return nil, err
+			}
+			stored = ValueToGo(r.(*ListValue).Elements[0]).(map[string]any)
+			return NewNullValue(), nil
+		})
+		return rt
+	}
+	const script = "def f(m):\n    m[\"n\"] = m[\"n\"] + 1\n    m[\"list\"].append(\"b\")\n    pause\n    m[\"n\"] = m[\"n\"] * 10\n    return m\nupdate(f)\n"
+	r, err := runtime().ExecuteResumable(context.Background(), script, ExecuteOptions{})
+	require.NoError(t, err)
+	require.NoError(t, r.CheckpointErr)
+	require.Equal(t, int64(1), stored["n"], "nothing is saved yet")
+	checkpoint := throughJSON(t, r.Checkpoint)
+
+	stored["n"] = int64(5)
+	r, err = runtime().Resume(context.Background(), checkpoint, ResumeOptions{})
+	require.NoError(t, err)
+	require.Equal(t, StatusFailed, r.Status, "the function has seen another value")
+	assert.Contains(t, r.Checkpoint.Failure.Message, "same calls")
+
+	stored["n"] = int64(1)
+	r, err = runtime().Resume(context.Background(), checkpoint, ResumeOptions{})
+	require.NoError(t, err)
+	require.Equal(t, StatusCompleted, r.Status)
+	assert.Equal(t, map[string]any{"n": int64(20), "list": []any{"a", "b"}}, stored)
+}

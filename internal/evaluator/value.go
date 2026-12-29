@@ -516,6 +516,9 @@ func Equal(a, b Value) bool {
 }
 
 func scalarEqual(a, b Value) bool {
+	if a == nil || b == nil { // in a list the Go host made
+		return a == b
+	}
 	cmp, err := Compare(a, b)
 	if err != nil {
 		// For non-comparable types (functions, builtins, services) fall back to
