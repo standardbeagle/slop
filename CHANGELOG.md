@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- `Runtime.Inspect` gives the line of every calling function. It was 0 when the call was a statement of its own.
+
 ## [0.5.0] - 2026-12-28
 
 ### Added

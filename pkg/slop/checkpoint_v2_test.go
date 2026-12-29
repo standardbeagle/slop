@@ -927,3 +927,15 @@ func BenchmarkExecute(b *testing.B) {
 		}
 	})
 }
+
+func TestInspect_LineOfEachCaller(t *testing.T) {
+	var log []string
+	r := run(t, "def f(x):\n    pause\n    return x\ndef g(x):\n    f(x)\n    return x\ng(1)\n", &log)
+	in, err := testRuntime(&log).Inspect(r.Checkpoint)
+	require.NoError(t, err)
+	var at []string
+	for _, frame := range in.Stack {
+		at = append(at, fmt.Sprint(frame.Function, ":", frame.Location.Line))
+	}
+	assert.Equal(t, []string{"f:2", "g:5", ":7"}, at)
+}
