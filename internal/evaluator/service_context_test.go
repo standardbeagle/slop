@@ -47,7 +47,7 @@ func TestCallServiceMethodPrefersContext(t *testing.T) {
 		svc := &ctxAwareService{}
 		bound := &BoundMethodValue{ServiceName: "svc", Service: svc, Method: "do"}
 
-		res, err := eval.callServiceMethod(bound, nil, nil)
+		res, err := eval.callServiceMethod(context.Background(), bound, nil, nil)
 		require.NoError(t, err)
 		assert.Equal(t, "ctx", res.(*StringValue).Value)
 
@@ -65,7 +65,7 @@ func TestCallServiceMethodPrefersContext(t *testing.T) {
 		svc := &ctxAwareService{}
 		bound := &BoundMethodValue{ServiceName: "svc", Service: svc, Method: "do"}
 
-		_, err := eval.callServiceMethod(bound, nil, nil)
+		_, err := eval.callServiceMethod(context.Background(), bound, nil, nil)
 		require.NoError(t, err)
 		require.NotNil(t, svc.gotContext)
 		_, ok := svc.gotContext.Deadline()
@@ -87,7 +87,7 @@ func TestCallServiceMethodPrefersContext(t *testing.T) {
 
 		done := make(chan error, 1)
 		go func() {
-			_, err := eval.callServiceMethod(bound, nil, nil)
+			_, err := eval.callServiceMethod(context.Background(), bound, nil, nil)
 			done <- err
 		}()
 
@@ -107,7 +107,7 @@ func TestCallServiceMethodPrefersContext(t *testing.T) {
 		svc := &plainService{}
 		bound := &BoundMethodValue{ServiceName: "svc", Service: svc, Method: "do"}
 
-		res, err := eval.callServiceMethod(bound, nil, nil)
+		res, err := eval.callServiceMethod(context.Background(), bound, nil, nil)
 		require.NoError(t, err)
 		assert.True(t, svc.called, "plain Call must be invoked when CallWithContext is absent")
 		assert.Equal(t, "plain", res.(*StringValue).Value)

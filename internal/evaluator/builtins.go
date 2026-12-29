@@ -413,7 +413,7 @@ func (e *Evaluator) getListMethod(l *ListValue, name string) Value {
 					if err := e.ctx.IncrementIterations(); err != nil {
 						return nil, err
 					}
-					return e.callFunction(fn, args, nil)
+					return e.InvokeFunction(fn, args)
 				})
 				if err != nil {
 					return nil, err

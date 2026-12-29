@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"math"
+	"sort"
 	"strings"
 	"time"
 
@@ -409,18 +410,7 @@ func (e *Evaluator) evalAssignment(node *ast.AssignStatement) (Value, error) {
 				return nil, err
 			}
 
-			switch node.Operator {
-			case "+=":
-				val, err = e.binaryOp("+", oldVal, val)
-			case "-=":
-				val, err = e.binaryOp("-", oldVal, val)
-			case "*=":
-				val, err = e.binaryOp("*", oldVal, val)
-			case "/=":
-				val, err = e.binaryOp("/", oldVal, val)
-			default:
-				return nil, fmt.Errorf("unknown assignment operator: %s", node.Operator)
-			}
+			val, err = e.compoundValue(node.Operator, oldVal, val)
 			if err != nil {
 				return nil, err
 			}
@@ -437,14 +427,19 @@ func (e *Evaluator) evalAssignment(node *ast.AssignStatement) (Value, error) {
 	return val, nil
 }
 
+// compoundValue gives the value that "target op val" stores.
+func (e *Evaluator) compoundValue(op string, old, val Value) (Value, error) {
+	switch op {
+	case "+=", "-=", "*=", "/=":
+		return e.binaryOp(op[:1], old, val)
+	}
+	return nil, fmt.Errorf("unknown assignment operator: %s", op)
+}
+
 func (e *Evaluator) assignToTarget(target ast.Expression, val Value, update bool) error {
 	switch t := target.(type) {
 	case *ast.Identifier:
-		if update {
-			e.frame.Scope.Update(t.Value, val)
-		} else {
-			e.frame.SetLocal(t.Value, val)
-		}
+		e.assignName(t, val, update)
 		return nil
 
 	case *ast.IndexExpression:
@@ -456,47 +451,61 @@ func (e *Evaluator) assignToTarget(target ast.Expression, val Value, update bool
 		if err != nil {
 			return err
 		}
-
-		switch o := obj.(type) {
-		case *ListValue:
-			i, ok := ToInt(idx)
-			if !ok {
-				return fmt.Errorf("list index must be integer, got %s", idx.Type())
-			}
-			if i < 0 || i >= int64(len(o.Elements)) {
-				return fmt.Errorf("list index out of range: %d", i)
-			}
-			o.Elements[i] = val
-			return nil
-
-		case *MapValue:
-			key, ok := idx.(*StringValue)
-			if !ok {
-				key = &StringValue{Value: idx.String()}
-			}
-			o.Set(key.Value, val)
-			return nil
-
-		default:
-			return fmt.Errorf("cannot index %s", obj.Type())
-		}
+		return assignIndex(obj, idx, val)
 
 	case *ast.MemberExpression:
 		obj, err := e.Eval(t.Object)
 		if err != nil {
 			return err
 		}
-
-		if m, ok := obj.(*MapValue); ok {
-			m.Set(t.Property.Value, val)
-			return nil
-		}
-
-		return fmt.Errorf("cannot set property on %s", obj.Type())
+		return assignMember(obj, t.Property.Value, val)
 
 	default:
 		return fmt.Errorf("invalid assignment target: %T", target)
 	}
+}
+
+func (e *Evaluator) assignName(name *ast.Identifier, val Value, update bool) {
+	if update {
+		e.frame.Scope.Update(name.Value, val)
+	} else {
+		e.frame.SetLocal(name.Value, val)
+	}
+}
+
+func assignIndex(obj, idx, val Value) error {
+	switch o := obj.(type) {
+	case *ListValue:
+		i, ok := ToInt(idx)
+		if !ok {
+			return fmt.Errorf("list index must be integer, got %s", idx.Type())
+		}
+		if i < 0 || i >= int64(len(o.Elements)) {
+			return fmt.Errorf("list index out of range: %d", i)
+		}
+		o.Elements[i] = val
+		return nil
+
+	case *MapValue:
+		o.Set(mapKey(idx), val)
+		return nil
+
+	default:
+		return fmt.Errorf("cannot index %s", obj.Type())
+	}
+}
+
+func assignMember(obj Value, name string, val Value) error {
+	if m, ok := obj.(*MapValue); ok {
+		m.Set(name, val)
+		return nil
+	}
+	return fmt.Errorf("cannot set property on %s", obj.Type())
+}
+
+// mapKey is the text under which a map keeps the key v.
+func mapKey(v Value) string {
+	return v.String()
 }
 
 func (e *Evaluator) evalListLiteral(node *ast.ListLiteral) (Value, error) {
@@ -523,10 +532,7 @@ func (e *Evaluator) evalMapLiteral(node *ast.MapLiteral) (Value, error) {
 			if err != nil {
 				return nil, err
 			}
-			keyStr = keyVal.String()
-			if sv, ok := keyVal.(*StringValue); ok {
-				keyStr = sv.Value
-			}
+			keyStr = mapKey(keyVal)
 		}
 
 		valExpr := node.Pairs[key]
@@ -558,7 +564,11 @@ func (e *Evaluator) evalPrefixExpression(node *ast.PrefixExpression) (Value, err
 		return nil, err
 	}
 
-	switch node.Operator {
+	return prefixOp(node.Operator, right)
+}
+
+func prefixOp(op string, right Value) (Value, error) {
+	switch op {
 	case "-":
 		switch r := right.(type) {
 		case *IntValue:
@@ -573,7 +583,7 @@ func (e *Evaluator) evalPrefixExpression(node *ast.PrefixExpression) (Value, err
 		return NewBool(!right.IsTruthy()), nil
 
 	default:
-		return nil, fmt.Errorf("unknown prefix operator: %s", node.Operator)
+		return nil, fmt.Errorf("unknown prefix operator: %s", op)
 	}
 }
 
@@ -801,8 +811,8 @@ func (e *Evaluator) evalCallExpression(node *ast.CallExpression) (Value, error) 
 
 	// Evaluate keyword arguments
 	kwargs := make(map[string]Value)
-	for name, expr := range node.Kwargs {
-		val, err := e.Eval(expr)
+	for _, name := range sortedNames(node.Kwargs) {
+		val, err := e.Eval(node.Kwargs[name])
 		if err != nil {
 			return nil, err
 		}
@@ -812,11 +822,25 @@ func (e *Evaluator) evalCallExpression(node *ast.CallExpression) (Value, error) 
 	return e.callFunction(fn, args, kwargs)
 }
 
+// sortedNames gives named arguments an order. The syntax tree does not keep the
+// one they were written in, and a map's own changes from run to run.
+func sortedNames(named map[string]ast.Expression) []string {
+	names := make([]string, 0, len(named))
+	for name := range named {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	return names
+}
+
 // InvokeFunction calls a callable Value with the given args. It is the public
 // entry point for external callers (e.g. pipeline builtins) that hold a Value
 // and need to invoke it with the evaluator's full call machinery — including
 // per-frame scope isolation and control-flow safety.
 func (e *Evaluator) InvokeFunction(fn Value, args []Value) (Value, error) {
+	if e.ctx.callback != nil {
+		return e.ctx.callback(fn, args)
+	}
 	return e.callFunction(fn, args, nil)
 }
 
@@ -833,7 +857,7 @@ func (e *Evaluator) callFunction(fn Value, args []Value, kwargs map[string]Value
 
 	case *BoundMethodValue:
 		// Call the service method and log the call
-		return e.callServiceMethod(f, args, kwargs)
+		return e.callServiceMethod(context.Background(), f, args, kwargs)
 
 	default:
 		return nil, fmt.Errorf("not callable: %s", fn.Type())
@@ -841,7 +865,8 @@ func (e *Evaluator) callFunction(fn Value, args []Value, kwargs map[string]Value
 }
 
 // callServiceMethod calls a service method and logs it to the transaction log.
-func (e *Evaluator) callServiceMethod(bound *BoundMethodValue, args []Value, kwargs map[string]Value) (Value, error) {
+// The call ends early when parent does.
+func (e *Evaluator) callServiceMethod(parent context.Context, bound *BoundMethodValue, args []Value, kwargs map[string]Value) (Value, error) {
 	// Enforce resource limits before performing any work. Failing fast here is
 	// what makes MaxLLMCalls/MaxAPICalls/MaxDuration effective against untrusted
 	// scripts: the call (and its cost) never happens once a cap is reached.
@@ -865,7 +890,7 @@ func (e *Evaluator) callServiceMethod(bound *BoundMethodValue, args []Value, kwa
 	var result Value
 	var err error
 	if ctxSvc, ok := bound.Service.(ContextService); ok {
-		callCtx, cancel := e.ctx.CallContext(context.Background())
+		callCtx, cancel := e.ctx.CallContext(parent)
 		result, err = ctxSvc.CallWithContext(callCtx, bound.Method, args, kwargs)
 		cancel()
 	} else {
@@ -1030,8 +1055,12 @@ func (e *Evaluator) evalIndexExpression(node *ast.IndexExpression) (Value, error
 		return nil, err
 	}
 
-	// Handle optional access
-	if node.Optional && IsNone(left) {
+	return indexValue(left, index, node.Optional)
+}
+
+// indexValue is left[index], or left?[index] when optional.
+func indexValue(left, index Value, optional bool) (Value, error) {
+	if optional && IsNone(left) {
 		return NONE, nil
 	}
 
@@ -1046,7 +1075,7 @@ func (e *Evaluator) evalIndexExpression(node *ast.IndexExpression) (Value, error
 			i = int64(len(l.Elements)) + i
 		}
 		if i < 0 || i >= int64(len(l.Elements)) {
-			if node.Optional {
+			if optional {
 				return NONE, nil
 			}
 			return nil, fmt.Errorf("list index out of range: %d", i)
@@ -1060,7 +1089,7 @@ func (e *Evaluator) evalIndexExpression(node *ast.IndexExpression) (Value, error
 		}
 		val, ok := l.Get(key)
 		if !ok {
-			if node.Optional {
+			if optional {
 				return NONE, nil
 			}
 			return NONE, nil // Maps return none for missing keys
@@ -1076,7 +1105,7 @@ func (e *Evaluator) evalIndexExpression(node *ast.IndexExpression) (Value, error
 			i = int64(len(l.Value)) + i
 		}
 		if i < 0 || i >= int64(len(l.Value)) {
-			if node.Optional {
+			if optional {
 				return NONE, nil
 			}
 			return nil, fmt.Errorf("string index out of range: %d", i)
@@ -1093,54 +1122,57 @@ func (e *Evaluator) evalSliceExpression(node *ast.SliceExpression) (Value, error
 	if err != nil {
 		return nil, err
 	}
-
-	var start, end, step int64
-	var length int64
-
-	switch l := left.(type) {
-	case *ListValue:
-		length = int64(len(l.Elements))
-	case *StringValue:
-		length = int64(len(l.Value))
-	default:
-		return nil, fmt.Errorf("cannot slice %s", left.Type())
+	if _, err := sliceLength(left); err != nil {
+		return nil, err
 	}
 
-	end = length
-
-	if node.Start != nil {
-		startVal, err := e.Eval(node.Start)
-		if err != nil {
+	var bounds [3]Value // start, end, step; nil where the script gives none
+	for i, expr := range []ast.Expression{node.Start, node.End, node.Step} {
+		if expr == nil {
+			continue
+		}
+		if bounds[i], err = e.Eval(expr); err != nil {
 			return nil, err
 		}
-		start, _ = ToInt(startVal)
+	}
+	return sliceValue(left, bounds[0], bounds[1], bounds[2])
+}
+
+func sliceLength(left Value) (int64, error) {
+	switch l := left.(type) {
+	case *ListValue:
+		return int64(len(l.Elements)), nil
+	case *StringValue:
+		return int64(len(l.Value)), nil
+	}
+	return 0, fmt.Errorf("cannot slice %s", left.Type())
+}
+
+// sliceValue is left[from:to:by]. A bound that is nil was left out.
+func sliceValue(left, from, to, by Value) (Value, error) {
+	length, err := sliceLength(left)
+	if err != nil {
+		return nil, err
+	}
+
+	start, end, step := int64(0), length, int64(1)
+	if from != nil {
+		start, _ = ToInt(from)
 		if start < 0 {
 			start = length + start
 		}
 	}
-
-	if node.End != nil {
-		endVal, err := e.Eval(node.End)
-		if err != nil {
-			return nil, err
-		}
-		end, _ = ToInt(endVal)
+	if to != nil {
+		end, _ = ToInt(to)
 		if end < 0 {
 			end = length + end
 		}
 	}
-
-	if node.Step != nil {
-		stepVal, err := e.Eval(node.Step)
-		if err != nil {
-			return nil, err
-		}
-		step, _ = ToInt(stepVal)
+	if by != nil {
+		step, _ = ToInt(by)
 		if step == 0 {
 			return nil, fmt.Errorf("slice step cannot be zero")
 		}
-	} else {
-		step = 1
 	}
 
 	// Clamp values
@@ -1191,17 +1223,20 @@ func (e *Evaluator) evalMemberExpression(node *ast.MemberExpression) (Value, err
 		return nil, err
 	}
 
-	// Handle optional access
-	if node.Optional && IsNone(obj) {
+	return e.memberValue(obj, node.Property.Value, node.Optional)
+}
+
+// memberValue is obj.propName, or obj?.propName when optional.
+func (e *Evaluator) memberValue(obj Value, propName string, optional bool) (Value, error) {
+	if optional && IsNone(obj) {
 		return NONE, nil
 	}
-
-	propName := node.Property.Value
 
 	// Check for method on value types
 	if method := e.getMethod(obj, propName); method != nil {
 		if b, ok := method.(*BuiltinValue); ok {
 			b.IsMethod = true
+			b.Receiver, b.Method = obj, propName
 		}
 		return method, nil
 	}
@@ -1210,7 +1245,7 @@ func (e *Evaluator) evalMemberExpression(node *ast.MemberExpression) (Value, err
 	if m, ok := obj.(*MapValue); ok {
 		val, ok := m.Get(propName)
 		if !ok {
-			if node.Optional {
+			if optional {
 				return NONE, nil
 			}
 			return NONE, nil
@@ -1231,7 +1266,7 @@ func (e *Evaluator) evalMemberExpression(node *ast.MemberExpression) (Value, err
 	if mod, ok := obj.(*ModuleValue); ok {
 		val, ok := mod.Get(propName)
 		if !ok {
-			if node.Optional {
+			if optional {
 				return NONE, nil
 			}
 			return nil, fmt.Errorf("module '%s' has no member '%s'", mod.Name, propName)
@@ -1297,8 +1332,8 @@ func (e *Evaluator) evalPipelineExpression(node *ast.PipelineExpression) (Value,
 
 		// Evaluate kwargs
 		kwargs := make(map[string]Value)
-		for name, expr := range r.Kwargs {
-			val, err := e.Eval(expr)
+		for _, name := range sortedNames(r.Kwargs) {
+			val, err := e.Eval(r.Kwargs[name])
 			if err != nil {
 				return nil, err
 			}
@@ -1368,39 +1403,8 @@ func (e *Evaluator) evalForStatement(node *ast.ForStatement) (Value, error) {
 		if err != nil {
 			return nil, err
 		}
-		switch mod.Type {
-		case "limit":
-			loopOpts.Limit, _ = ToInt(modVal)
-		case "rate":
-			// Rate can be a float (ops/sec) or string like "10/s"
-			switch v := modVal.(type) {
-			case *FloatValue:
-				loopOpts.Rate = v.Value
-			case *IntValue:
-				loopOpts.Rate = float64(v.Value)
-			case *StringValue:
-				rate, err := limits.ParseRate(v.Value)
-				if err != nil {
-					return nil, fmt.Errorf("invalid rate: %v", err)
-				}
-				loopOpts.Rate = rate
-			}
-		case "timeout":
-			// Timeout can be a duration string or integer seconds
-			switch v := modVal.(type) {
-			case *StringValue:
-				d, err := limits.ParseDuration(v.Value)
-				if err != nil {
-					return nil, fmt.Errorf("invalid timeout: %v", err)
-				}
-				loopOpts.Timeout = d
-			case *IntValue:
-				loopOpts.Timeout = time.Duration(v.Value) * time.Second
-			case *FloatValue:
-				loopOpts.Timeout = time.Duration(v.Value * float64(time.Second))
-			}
-		case "parallel":
-			return nil, fmt.Errorf("parallel loop execution is not supported")
+		if err := setLoopOption(&loopOpts, mod.Type, modVal); err != nil {
+			return nil, err
 		}
 	}
 
@@ -1475,12 +1479,55 @@ func (e *Evaluator) evalForStatement(node *ast.ForStatement) (Value, error) {
 	return result, nil
 }
 
+// setLoopOption applies one modifier of a for loop, such as limit(10).
+func setLoopOption(opts *limits.LoopOptions, name string, val Value) error {
+	switch name {
+	case "limit":
+		opts.Limit, _ = ToInt(val)
+	case "rate":
+		// Rate can be a float (ops/sec) or string like "10/s"
+		switch v := val.(type) {
+		case *FloatValue:
+			opts.Rate = v.Value
+		case *IntValue:
+			opts.Rate = float64(v.Value)
+		case *StringValue:
+			rate, err := limits.ParseRate(v.Value)
+			if err != nil {
+				return fmt.Errorf("invalid rate: %v", err)
+			}
+			opts.Rate = rate
+		}
+	case "timeout":
+		// Timeout can be a duration string or integer seconds
+		switch v := val.(type) {
+		case *StringValue:
+			d, err := limits.ParseDuration(v.Value)
+			if err != nil {
+				return fmt.Errorf("invalid timeout: %v", err)
+			}
+			opts.Timeout = d
+		case *IntValue:
+			opts.Timeout = time.Duration(v.Value) * time.Second
+		case *FloatValue:
+			opts.Timeout = time.Duration(v.Value * float64(time.Second))
+		}
+	case "parallel":
+		return fmt.Errorf("parallel loop execution is not supported")
+	}
+	return nil
+}
+
 func (e *Evaluator) makeIterator(val Value) (*IteratorValue, error) {
 	switch v := val.(type) {
 	case *ListValue:
+		items := v.Elements
+		if items == nil {
+			items = []Value{} // without items it would be an endless range
+		}
 		return &IteratorValue{
 			Type_:   "list",
-			Items:   v.Elements,
+			Items:   items,
 			Current: 0,
 		}, nil
 
@@ -1603,51 +1650,43 @@ func (e *Evaluator) evalMatchExpression(node *ast.MatchExpression) (Value, error
 }
 
 func (e *Evaluator) matchPattern(pattern ast.Expression, subject Value) (bool, error) {
+	if matches, known := e.matchSimple(pattern, subject); known {
+		return matches, nil
+	}
+	// Evaluate pattern and compare
+	patternVal, err := e.Eval(pattern)
+	if err != nil {
+		return false, err
+	}
+	return Equal(patternVal, subject), nil
+}
+
+// matchSimple matches a name or a literal. known is false for any other pattern,
+// which has to be evaluated first.
+func (e *Evaluator) matchSimple(pattern ast.Expression, subject Value) (matches, known bool) {
 	switch p := pattern.(type) {
 	case *ast.Identifier:
-		// Wildcard pattern
-		if p.Value == "_" {
-			return true, nil
+		// "_" matches anything; another name is bound to the value.
+		if p.Value != "_" {
+			e.frame.Scope.Set(p.Value, subject)
 		}
-		// Named pattern - bind value
-		e.frame.Scope.Set(p.Value, subject)
-		return true, nil
-
+		return true, true
 	case *ast.IntegerLiteral:
-		if sv, ok := subject.(*IntValue); ok {
-			return sv.Value == p.Value, nil
-		}
-		return false, nil
-
+		sv, ok := subject.(*IntValue)
+		return ok && sv.Value == p.Value, true
 	case *ast.FloatLiteral:
-		if sv, ok := subject.(*FloatValue); ok {
-			return sv.Value == p.Value, nil
-		}
-		return false, nil
-
+		sv, ok := subject.(*FloatValue)
+		return ok && sv.Value == p.Value, true
 	case *ast.StringLiteral:
-		if sv, ok := subject.(*StringValue); ok {
-			return sv.Value == p.Value, nil
-		}
-		return false, nil
-
+		sv, ok := subject.(*StringValue)
+		return ok && sv.Value == p.Value, true
 	case *ast.BooleanLiteral:
-		if sv, ok := subject.(*BoolValue); ok {
-			return sv.Value == p.Value, nil
-		}
-		return false, nil
-
+		sv, ok := subject.(*BoolValue)
+		return ok && sv.Value == p.Value, true
 	case *ast.NoneLiteral:
-		return IsNone(subject), nil
-
-	default:
-		// Evaluate pattern and compare
-		patternVal, err := e.Eval(pattern)
-		if err != nil {
-			return false, err
-		}
-		return Equal(patternVal, subject), nil
+		return IsNone(subject), true
 	}
+	return false, false
 }
 
 func (e *Evaluator) evalDefStatement(node *ast.DefStatement) (Value, error) {
@@ -1689,8 +1728,8 @@ func (e *Evaluator) evalEmitStatement(node *ast.EmitStatement) (Value, error) {
 	// Handle named values - emit as a map
 	if len(node.Named) > 0 {
 		m := NewMapValue()
-		for name, expr := range node.Named {
-			val, err := e.Eval(expr)
+		for _, name := range sortedNames(node.Named) {
+			val, err := e.Eval(node.Named[name])
 			if err != nil {
 				return nil, err
 			}
@@ -1746,35 +1785,34 @@ func (e *Evaluator) evalTryStatement(node *ast.TryStatement) (Value, error) {
 }
 
 func (e *Evaluator) evalRangeExpression(node *ast.RangeExpression) (Value, error) {
-	var start, end, step int64
-
-	if node.Start != nil {
-		startVal, err := e.Eval(node.Start)
-		if err != nil {
+	var bounds [3]Value // start, end, step; nil where the script gives none
+	for i, expr := range []ast.Expression{node.Start, node.End, node.Step} {
+		if expr == nil {
+			continue
+		}
+		var err error
+		if bounds[i], err = e.Eval(expr); err != nil {
 			return nil, err
 		}
-		start, _ = ToInt(startVal)
 	}
+	return rangeValue(bounds[0], bounds[1], bounds[2])
+}
 
-	endVal, err := e.Eval(node.End)
-	if err != nil {
-		return nil, err
+// rangeValue iterates over from..to in steps of by. A bound that is nil was left out.
+func rangeValue(from, to, by Value) (Value, error) {
+	start, end, step := int64(0), int64(0), int64(1)
+	if from != nil {
+		start, _ = ToInt(from)
 	}
-	end, _ = ToInt(endVal)
-
-	if node.Step != nil {
-		stepVal, err := e.Eval(node.Step)
-		if err != nil {
-			return nil, err
-		}
-		step, _ = ToInt(stepVal)
+	if to != nil {
+		end, _ = ToInt(to)
+	}
+	if by != nil {
+		step, _ = ToInt(by)
 		if step == 0 {
 			return nil, fmt.Errorf("range step cannot be zero")
 		}
-	} else {
-		step = 1
 	}
-
 	return &IteratorValue{
 		Type_:   "range",
 		Current: int(start),
@@ -1810,18 +1848,7 @@ func (e *Evaluator) evalListComprehension(node *ast.ListComprehension) (Value, e
 func (e *Evaluator) evalMapComprehension(node *ast.MapComprehension) (Value, error) {
 	result := NewMapValue()
 	err := e.evalComprehension(node.Iterable, node.Filter, func(val Value) error {
-		if node.ValueVar == nil {
-			e.frame.Scope.Set(node.KeyVar.Value, val)
-			return nil
-		}
-		pair, ok := val.(*ListValue)
-		if !ok || len(pair.Elements) != 2 {
-			return fmt.Errorf("%q and %q need a list of pairs such as [[key, value]], got an item of type %s; items(map) gives the pairs of a map",
-				node.KeyVar.Value, node.ValueVar.Value, val.Type())
-		}
-		e.frame.Scope.Set(node.KeyVar.Value, pair.Elements[0])
-		e.frame.Scope.Set(node.ValueVar.Value, pair.Elements[1])
-		return nil
+		return bindMapItem(node, e.frame.Scope, val)
 	}, func() error {
 		keyVal, err := e.Eval(node.Key)
 		if err != nil {
@@ -1831,17 +1858,30 @@ func (e *Evaluator) evalMapComprehension(node *ast.MapComprehension) (Value, err
 		if err != nil {
 			return err
 		}
-		key := keyVal.String()
-		if sv, ok := keyVal.(*StringValue); ok {
-			key = sv.Value
-		}
-		result.Set(key, value)
+		result.Set(mapKey(keyVal), value)
 		return nil
 	})
 	if err != nil {
 		return nil, err
 	}
 	return result, nil
+}
+
+// bindMapItem gives the variables of a map comprehension their values for one
+// item. It sets nothing when it fails.
+func bindMapItem(node *ast.MapComprehension, scope *Scope, item Value) error {
+	if node.ValueVar == nil {
+		scope.Set(node.KeyVar.Value, item)
+		return nil
+	}
+	pair, ok := item.(*ListValue)
+	if !ok || len(pair.Elements) != 2 {
+		return fmt.Errorf("%q and %q need a list of pairs such as [[key, value]], got an item of type %s; items(map) gives the pairs of a map",
+			node.KeyVar.Value, node.ValueVar.Value, item.Type())
+	}
+	scope.Set(node.KeyVar.Value, pair.Elements[0])
+	scope.Set(node.ValueVar.Value, pair.Elements[1])
+	return nil
 }
 
 // evalComprehension calls bind for each item of iterable and then add, unless
