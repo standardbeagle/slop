@@ -7,8 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- A script can stop anywhere and go on later, also inside loops, functions, `try`, `match`, pipelines and the callbacks of builtins such as `map`. `Runtime.ExecuteResumable` stops at breakpoints (with a condition if you like), at `pause`, at errors the script does not catch and when the Go context ends. `Runtime.Resume` goes on in a new runtime, after a failed call only when told to make it again or given its result; `Runtime.Inspect` shows the running functions and their variables. `Execute`, `ExecuteWithCheckpoints` and `slop resume` work as before.
+
+### Changed
+
+- Named arguments, and the named values of `emit`, are evaluated in the order of their names. The order changed from run to run.
+
 ### Fixed
 
+- `xs[a:b]` takes the length of the list after `a` and `b` are evaluated. A function in them that made the list shorter crashed the host.
+- A `for` loop over an empty list the Go host made without items ends at once; it went on without end.
 - `sorted(list, key)` and `list.sort(key)` sort by the key function, given as the argument or as `key:`; both ignored it without a word. `list.sort` takes `reverse: true` too. A function of two items (a comparison) is refused.
 - Errors name the right column. After the first line it was one too low, and so it was for a `===SOURCE: ...===` header anywhere. Checkpoints saved by an older version still resume; an older version does not find the lambdas in a checkpoint saved by this one.
 - A lambda or function in a variable works after `slop resume` wherever it was made. It came back without its body when it was written as a `key: value` argument or in a pipeline, `match`, set, `emit`, comprehension or default value, and always after a second pause; one made inside a function or a loop came back without the variables it was made with. What cannot be restored, for example because the script in the checkpoint was changed above the lambda, is now an error at resume.

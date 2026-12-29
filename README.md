@@ -66,6 +66,38 @@ slop resume ./checkpoints/patched.json
 
 Execution continues from the pause point with everything before it restored — fetched data, partial results, emitted output — so a long chain of MCP calls and CLI commands survives any single failure. One constraint: resume restarts at the top-level statement after the pause, so edit statements after the pause point freely but keep the ones before it in place.
 
+### Stop anywhere (Go API)
+
+`ExecuteResumable` stops a script at any point, also inside a loop, a function or a `map` callback: at a breakpoint, at `pause`, at an error the script does not catch, or when the Go context ends. The checkpoint goes on in another process.
+
+```go
+rt := slop.NewRuntime()
+run, err := rt.ExecuteResumable(ctx, script, slop.ExecuteOptions{
+    Breakpoints: []slop.Breakpoint{{Line: 5, Condition: "total > 100"}},
+})
+if run.Status != slop.StatusCompleted {
+    data, err := slop.MarshalCheckpoint(run.Checkpoint) // JSON, to store anywhere
+}
+
+// Later, in a new runtime with the same services:
+checkpoint, err := slop.UnmarshalCheckpoint(data)
+where, err := rt2.Inspect(checkpoint) // running functions, their variables, the failed call
+run, err = rt2.Resume(ctx, checkpoint, slop.ResumeOptions{
+    Set: map[string]slop.Value{"total": slop.NewIntValue(0)},
+})
+```
+
+After an error, `Mode` says how to go on: `ResumeContinue` runs the failed step again, `ResumeRetryCall` makes a failed call again (or the one in `Call`), `ResumeAcceptResult` goes on with a `Result` you give. A failed call is never made again unasked, because it may have had effects.
+
+Things to know:
+
+- The script itself cannot be changed in such a checkpoint. `slop resume` and `ExecuteWithCheckpoints` keep their own format, in which it can.
+- Limits count the whole script, before and after a stop. The time it was stopped does not count.
+- A script with `===SOURCE` or similar sections is refused, and so is saving a variable whose value has a type of the Go host.
+- Inside a builtin that calls a function, such as `map(xs, f)`, the script can be saved only while `f` leaves the lists and maps alone that `map` was given or got back. Otherwise `CheckpointErr` says so.
+- The state of `random_*` and what `store_set` keeps belong to the runtime and the process. They are not in a checkpoint.
+- The JSON holds the values of all variables. Keep it as safe as the data the script works with.
+
 ## 📖 Quick Start
 
 ### Installation
