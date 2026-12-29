@@ -143,6 +143,20 @@ func NewLoopController(ctx context.Context, opts LoopOptions) *LoopController {
 	}
 }
 
+// ResumeLoopController creates a controller for a loop that has already begun
+// done iterations and run for elapsed.
+func ResumeLoopController(ctx context.Context, opts LoopOptions, done int64, elapsed time.Duration) *LoopController {
+	limit := opts.Timeout
+	if limit > 0 {
+		opts.Timeout = max(limit-elapsed, 1) // 0 would mean no timeout
+	}
+	lc := NewLoopController(ctx, opts)
+	lc.timeout = limit
+	lc.currentIter = done
+	lc.startTime = time.Now().Add(-elapsed)
+	return lc
+}
+
 // BeforeIteration checks if the next iteration should proceed.
 // It applies rate limiting and checks limits.
 func (lc *LoopController) BeforeIteration() error {

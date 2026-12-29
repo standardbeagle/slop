@@ -145,6 +145,10 @@ type Context struct {
 	// Current nesting of Eval, see enterEval
 	evalDepth int
 
+	// While a Machine runs a builtin, this takes the calls the builtin makes
+	// back into the script.
+	callback func(fn Value, args []Value) (Value, error)
+
 	// Transaction log for rollback
 	TxLog *TransactionLog
 

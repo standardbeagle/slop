@@ -206,7 +206,9 @@ type BuiltinFunction func(args []Value, kwargs map[string]Value) (Value, error)
 type BuiltinValue struct {
 	Name     string
 	Fn       BuiltinFunction
-	IsMethod bool // belongs to one value, as in "text".upper
+	IsMethod bool  // belongs to one value, as in "text".upper
+	Receiver Value // that value
+	Method   string // the name the method has there
 }
 
 func (b *BuiltinValue) Type() string   { return "builtin" }

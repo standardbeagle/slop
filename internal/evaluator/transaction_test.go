@@ -1,6 +1,7 @@
 package evaluator
 
 import (
+	"context"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -187,7 +188,7 @@ func TestServiceCallLogging(t *testing.T) {
 		}
 
 		// Call through evaluator
-		_, err := eval.callServiceMethod(bound, []Value{&StringValue{Value: "SELECT *"}}, nil)
+		_, err := eval.callServiceMethod(context.Background(), bound, []Value{&StringValue{Value: "SELECT *"}}, nil)
 		require.NoError(t, err)
 
 		// Check transaction log
