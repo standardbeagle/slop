@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A script can resume inside a builtin of the host that loads a list or map for its function, such as one that updates a stored value. It was refused, as the list or map is a new one each time.
 - `Runtime.Inspect` gives the line of every calling function. It was 0 when the call was a statement of its own.
 
 ## [0.5.0] - 2026-12-28

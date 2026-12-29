@@ -107,6 +107,7 @@ type snapCall struct {
 type snapCallback struct {
 	Fn     snapValue   `json:"fn"`
 	Args   []snapValue `json:"args,omitempty"`
+	Asked  []snapValue `json:"asked,omitempty"`
 	Result snapValue   `json:"result,omitzero"`
 }
 
@@ -535,6 +536,9 @@ func (e *encoder) call(c *machineCall) (s *snapCall, err error) {
 			return s, err
 		}
 		if saved.Args, err = e.values(cb.args); err != nil {
+			return s, err
+		}
+		if saved.Asked, err = e.values(cb.asked); err != nil {
 			return s, err
 		}
 		if saved.Result, err = e.value(cb.result); err != nil {
@@ -1002,7 +1006,11 @@ func (d *decoder) call(s *snapCall) *machineCall {
 		if _, ok := c.fn.(*BuiltinValue); !ok {
 			decodeFail("only builtins have a journal")
 		}
-		c.journal = append(c.journal, callback{fn: d.must(cb.Fn), args: d.present(cb.Args), result: d.value(cb.Result)})
+		was := callback{fn: d.must(cb.Fn), args: d.present(cb.Args), result: d.value(cb.Result)}
+		if len(cb.Asked) > 0 {
+			was.asked = d.present(cb.Asked)
+		}
+		c.journal = append(c.journal, was)
 	}
 	return c
 }
