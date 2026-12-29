@@ -189,7 +189,7 @@ func (m *Machine) Stack() []StackEntry {
 				name = fn.Name
 			}
 			entries = append(entries, StackEntry{name, pos, m.locals(f.call.env)})
-			pos = Position{}
+			pos = nodePosition(f.node) // the call, which is in the caller
 		case i == 0:
 			entries = append(entries, StackEntry{"", pos, m.locals(f.env)})
 		}
