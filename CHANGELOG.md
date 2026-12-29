@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-28
+
 ### Added
 
 - A script can stop anywhere and go on later, also inside loops, functions, `try`, `match`, pipelines and the callbacks of builtins such as `map`. `Runtime.ExecuteResumable` stops at breakpoints (with a condition if you like), at `pause`, at errors the script does not catch and when the Go context ends. `Runtime.Resume` goes on in a new runtime, after a failed call only when told to make it again or given its result; `Runtime.Inspect` shows the running functions and their variables. `Execute`, `ExecuteWithCheckpoints` and `slop resume` work as before.
